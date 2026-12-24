@@ -28,6 +28,8 @@ h1{font-size:clamp(38px,11vw,56px);line-height:1;font-weight:700;letter-spacing:
 .go{display:grid;gap:10px;pointer-events:auto}
 .go button{background:#ffffff1c;padding:12px 18px;font-weight:600;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .go .main{background:var(--hot);color:#1d0d04;min-height:54px}
+.app .go{grid-template-columns:repeat(2,minmax(0,1fr))}.app .go .main,.app .go small{grid-column:1/-1}
+.app .go button{padding-inline:8px}
 .go small{color:var(--dim);font-size:13px;text-align:center;margin-top:4px}
 @media (max-height:500px) and (orientation:landscape){
   #start{flex-direction:row;align-items:center;gap:32px;padding:16px 32px}#start>*{flex:1;margin:0}h1{font-size:38px}
@@ -58,6 +60,8 @@ input[type=range]{flex:1;min-width:0;height:44px;accent-color:var(--hot)}
     <p>Play some music and fly through it. Five scenes, all driven by the sound.</p>
   </header>
   <div class="go">
+    <button class="main" id="direct" hidden>Listen to my music</button>
+    <button id="capture" hidden>Backup listening</button>
     <button class="main" id="mic">Listen to my music</button>
     <button id="tab" hidden>Share a tab's audio</button>
     <button id="pick">Choose song files</button>
@@ -428,6 +432,8 @@ function toast(msg, ms = 4200){
 
 /* ================================ AUDIO ================================ */
 const BANDS = 64, HISTORY = 128;
+const phone = window.SpaceAudio;      // present only inside the Android app, which hears the phone's own output
+let phoneReply = null;
 const audio = {
   ctx: null, analyser: null, stop: null, kind: null, sens: +(store.get('sens') ?? 0),
   spec: new Float32Array(BANDS), prev: new Float32Array(BANDS),
@@ -453,6 +459,12 @@ const audio = {
     await this.open();
     const n = this.ctx.createMediaStreamSource(s); n.connect(this.analyser);
     this.use('mic', () => { n.disconnect(); s.getTracks().forEach(t => t.stop()); });
+  },
+  async fromPhone(how){
+    this.stop?.(); this.stop = this.kind = null;      // end the old session before asking for a new one
+    const r = await new Promise(done => { phoneReply = done; phone.start(how); });
+    if (r !== 'ok') throw new Error(r === 'unsupported' ? how + '-' + r : r);
+    this.use(how, () => phone.stop());
   },
   async tab(){
     const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { suppressLocalAudioPlayback: false } });
@@ -480,12 +492,14 @@ const audio = {
     const S = this.spec, P = this.prev; P.set(S);
     let flux = 0, sum = 0, b = 0, m = 0, t = 0;
     if (this.kind) {
-      this.analyser.getFloatFrequencyData(this.bins);
-      const hz = this.ctx.sampleRate / this.analyser.fftSize, gate = -84 - this.sens;
+      const direct = this.kind === 'direct' || this.kind === 'capture', heard = direct ? phone.bands() : '';
+      if (!direct) this.analyser.getFloatFrequencyData(this.bins);
+      const hz = direct ? 1 : this.ctx.sampleRate / this.analyser.fftSize, gate = (direct ? -76 : -84) - this.sens;
       for (let i = 0; i < BANDS; i++) {
         const f0 = 38 * Math.pow(340, i / BANDS) / hz, f1 = 38 * Math.pow(340, (i + 1) / BANDS) / hz;
         let db = -140;
-        if (f1 - f0 < 1.5) { const c = (f0 + f1) / 2, k = c | 0; db = this.bins[k] + (this.bins[k + 1] - this.bins[k]) * (c - k); }
+        if (direct) { if (heard) db = (heard.charCodeAt(i) - 1) / 2 - 140; }   // bands already measured by the app
+        else if (f1 - f0 < 1.5) { const c = (f0 + f1) / 2, k = c | 0; db = this.bins[k] + (this.bins[k + 1] - this.bins[k]) * (c - k); }
         else for (let k = Math.ceil(f0); k <= f1; k++) db = Math.max(db, this.bins[k]);
         if (!(db > -140)) db = -140;
         this.hi[i] = Math.max(gate + 14, db > this.hi[i] ? this.hi[i] + (db - this.hi[i]) * .4 : this.hi[i] - 2.2 * dt);
@@ -515,7 +529,7 @@ const audio = {
     this.beatHit = !!this.kind && F.length > 20 && flux > avg + 1.5 * dev && flux > .55 && this.since > .34;
     if (this.beatHit) { this.beat = 1; this.since = 0; }
     F.push(flux); if (F.length > 60) F.shift();
-    this.quiet = this.kind === 'mic' && this.level < .03 ? this.quiet + dt : 0;
+    this.quiet = ['mic', 'direct', 'capture'].includes(this.kind) && this.level < .03 ? this.quiet + dt : 0;
   }
 };
 
@@ -731,8 +745,15 @@ function loop(now){
   if (!running) return; requestAnimationFrame(loop);
   const ms = Math.max(1, now - last); last = now; tune(ms);
   step(Math.min(ms, 60) / 1000); draw();
-  if (audio.quiet > 7) { audio.quiet = -25; toast("I can't hear any music. Turn it up and play through the speaker, or raise Sensitivity.", 6000); }
+  if (audio.quiet > 7) { audio.quiet = -25; toast(quietHelp(), 7000); }
   hideSoon();
+}
+
+function quietHelp(){
+  if (audio.kind === 'mic') return "I can't hear any music. Turn it up and play through the speaker, or raise Sensitivity.";
+  if (!phone.playing()) return 'Nothing is playing yet. Start a song in your music app, then come back here.';
+  return audio.kind === 'direct' ? "Music is playing, but this phone isn't sharing it. Tap, choose Change music, then try Backup listening."
+    : 'This music app blocks listening. Tap, choose Change music, then try the microphone.';
 }
 
 /* =============================== CONTROLS =============================== */
@@ -763,7 +784,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && au
 
 async function begin(fn, msg){
   try { await fn(); } catch (e) {
-    const m = { insecure: 'The microphone only works on a secure (https) page. You can still choose song files or play the built-in track.',
+    const m = { denied: 'Permission is needed to hear your music. Nothing is recorded or saved.',
+      'direct-unsupported': "This phone doesn't allow direct listening. Try Backup listening instead.",
+      'capture-unsupported': "Backup listening didn't start. Try the microphone instead.",
+      old: 'Backup listening needs Android 10 or later. Try the microphone instead.',
+      insecure: 'The microphone only works on a secure (https) page. You can still choose song files or play the built-in track.',
       noaudio: 'That tab was shared without sound. Turn on "Share tab audio" and try again.' }[e.message]
       || (e.name === 'NotAllowedError' ? 'Access was blocked. Allow it in your browser\'s site settings, or choose song files instead.'
       : e.name === 'NotFoundError' ? 'No microphone found. Choose song files instead.' : 'That didn\'t start. Try another option.');
@@ -778,6 +803,19 @@ $('pick').onclick = () => $('file').click();
 $('file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) begin(() => audio.files(f), 'Tap for controls, drag to look around.'); };
 $('tab').hidden = !navigator.mediaDevices?.getDisplayMedia || matchMedia('(pointer:coarse)').matches;
 
+if (phone) {
+  document.body.classList.add('app');
+  $('direct').hidden = $('capture').hidden = false; $('full').hidden = $('tab').hidden = true;
+  $('mic').classList.remove('main'); $('mic').textContent = 'Use the microphone';
+  $('pick').textContent = 'Song files'; $('demo').textContent = 'Built-in track';
+  $('hint').textContent = 'Hears what your phone plays, headphones included. Android calls this the microphone permission. Contains flashing light.';
+  $('direct').onclick = () => begin(() => audio.fromPhone('direct'), 'Listening. Tap for controls, drag to look around.');
+  $('capture').onclick = () => begin(() => audio.fromPhone('capture'), 'Listening. Tap for controls, drag to look around.');
+  window.onSpaceAudio = r => {
+    if (phoneReply) { phoneReply(r); phoneReply = null; }
+    else if (r === 'stopped' && (audio.kind === 'direct' || audio.kind === 'capture')) { audio.kind = audio.stop = null; start.classList.remove('gone'); toast('Listening stopped.'); }
+  };
+}
 const press = (id, on) => $(id).setAttribute('aria-pressed', on);
 $('prev').onclick = () => go(view.want - 1); $('next').onclick = () => go(view.want + 1);
 $('color').onclick = () => { view.paletteShift = (view.paletteShift + 1) % PALETTES.length; store.set('palette', view.paletteShift); };

@@ -1,0 +1,67 @@
+name: Android app
+
+# Push a tag such as v1.0.1 to build, test and publish a release.
+# "Run workflow" on the Actions tab builds and tests without publishing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Build APK
+        working-directory: android
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          [ "$GITHUB_REF_TYPE" = tag ] || VERSION="dev-$GITHUB_RUN_NUMBER"
+          gradle --no-daemon assembleRelease -PversionName="$VERSION" -PversionCode="$GITHUB_RUN_NUMBER"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/SpaceVisualizer.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: SpaceVisualizer.apk, if-no-files-found: error }
+
+  smoke-test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
+      - name: Launch on an Android 14 emulator
+        run: bash android/smoke-test.sh SpaceVisualizer.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: smoke-test, path: smoke/, if-no-files-found: ignore }
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: smoke-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" SpaceVisualizer.apk --verify-tag \
+            --title "Space Visualizer ${GITHUB_REF_NAME#v}" --notes "$(cat <<'EOF'
+          Download **SpaceVisualizer.apk** below on your Android phone (Android 8 or later) and open it to install. Android will ask you to allow installs from your browser the first time.
+
+          Start a song in any music app, open Space Visualizer and tap **Listen to my music**. If the scene doesn't react, tap the screen, choose **Change music**, then **Backup listening**.
+          EOF
+          )"

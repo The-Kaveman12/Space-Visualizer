@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' version '8.7.3' }
+
+// The app is a thin shell around the web page at the root of the repository.
+def web = layout.buildDirectory.dir('web')
+def copyWeb = tasks.register('copyWeb', Copy) {
+    from rootProject.file('../index.html')
+    into web
+}
+
+android {
+    namespace 'io.github.thekaveman12.spacevisualizer'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.thekaveman12.spacevisualizer'
+        minSdk 26
+        targetSdk 35
+        versionName project.findProperty('versionName') ?: 'dev'
+        versionCode((project.findProperty('versionCode') ?: '1') as int)
+    }
+    // A fixed key lets each new version install over the last one. It is not secret: see README.
+    signingConfigs {
+        shared {
+            storeFile rootProject.file('sideload.keystore')
+            storePassword 'android'
+            keyAlias 'sideload'
+            keyPassword 'android'
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.shared; minifyEnabled false } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets.main.assets.srcDir web
+}
+preBuild.dependsOn copyWeb

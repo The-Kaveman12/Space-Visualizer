@@ -14,6 +14,7 @@ adb shell wm size 1080x2400; adb shell wm density 420; sleep 10
 
 adb install "$APK"
 adb shell pm grant $PKG android.permission.RECORD_AUDIO
+adb shell settings put secure immersive_mode_confirmations confirmed   # skip the one-time full-screen tip
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
 app_log() { adb logcat -d -s SpaceVisualizer:V AndroidRuntime:E chromium:I; }
@@ -26,6 +27,11 @@ adb exec-out screencap -p > smoke/1-start.png
 # The button sits a fixed distance above the bottom edge (193 css px + 4% of the height).
 H=$(adb shell dumpsys window displays | grep -oE 'cur=[0-9]+x[0-9]+' | sed -n '1s/.*x//p')
 Y=$((H * 96 / 100 - 193 * 420 / 160)); echo "Screen height $H, tapping at $Y"
+adb shell dumpsys window windows | grep -E '^ *Window #' | head -12 || true
+timeout 60 adb shell uiautomator dump /sdcard/ui.xml || true
+BOUNDS=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE 'text="Listen to my music"[^>]*bounds="[^"]*"' | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
+echo "Button found at: ${BOUNDS:-unknown}"
+if [ -n "$BOUNDS" ]; then read -r _ T _ B <<< "$BOUNDS"; Y=$(((T + B) / 2)); fi
 for _ in 1 2 3 4; do
   adb shell input tap 540 $Y
   wait_for "direct listening" 7 && break

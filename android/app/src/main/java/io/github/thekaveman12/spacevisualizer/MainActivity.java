@@ -170,6 +170,7 @@ public final class MainActivity extends Activity {
         }
         @Override public boolean onConsoleMessage(ConsoleMessage m) {
             if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.e("SpaceVisualizer", "page: " + m.message() + " line " + m.lineNumber());
+            else if (m.messageLevel() == ConsoleMessage.MessageLevel.WARNING) Log.w("SpaceVisualizer", "note: " + m.message());
             return true;
         }
     }

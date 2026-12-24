@@ -594,7 +594,7 @@ const canvas = $('c');
 const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
 if (!gl) { $('hint').textContent = 'This browser has no WebGL 2, which the visualizer needs. Try an up-to-date Chrome, Safari or Firefox.'; for (const b of ['mic', 'pick', 'demo']) $(b).disabled = true; throw new Error('WebGL 2 unavailable'); }
 const HDR = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); toast('Graphics were reset. Reloading.'); setTimeout(() => location.reload(), 1200); });
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); console.warn('graphics reset'); try { sessionStorage.setItem('sv-gentle', '1'); } catch {} toast('Graphics were reset. Reloading.'); setTimeout(() => location.reload(), 1200); });
 
 const HEAD = '#version 300 es\nprecision highp float;precision highp int;precision highp sampler3D;\n';
 const FULL = HEAD + 'void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}';
@@ -650,6 +650,7 @@ const view = {
   look: [0, 0], vel: [0, 0], idle: 9, time: 20, flow: 5, shocks: [1, 1, 1, 1], shockI: 0,
   row: 0, rowT: 0, pixels: 420000, slow: 0, fast: 0, ceiling: 1500000, avg: 16
 };
+try { if (sessionStorage.getItem('sv-gentle')) { view.pixels = 60000; view.ceiling = 300000; } } catch {}   // the graphics chip gave up last time
 const rowBuf = new Uint8Array(BANDS);
 function shock(){ view.shocks[view.shockI] = 0; view.shockI = (view.shockI + 1) % 4; }
 
@@ -733,10 +734,10 @@ function draw(){
 
 /* Resolution follows the phone: drop when frames run late, climb back when there is headroom. */
 function tune(ms){
-  const v = view; if (ms > 250 || v.warp > 0) return;
+  const v = view; if (v.warp > 0) return; ms = Math.min(ms, 250);
   v.avg += (ms - v.avg) * .06;
   if (v.avg > 21) { v.slow += ms; v.fast = 0; } else if (v.avg < 17.6) { v.fast += ms; v.slow = 0; } else v.slow = v.fast = 0;
-  if (v.slow > 450) { v.ceiling = Math.max(120000, v.pixels * .95); v.pixels = Math.max(90000, v.pixels * .74); v.slow = 0; v.avg = 17; }
+  if (v.slow > 450) { v.ceiling = Math.max(80000, v.pixels * .95); v.pixels = Math.max(50000, v.pixels * (v.avg > 60 ? .5 : .74)); v.slow = 0; v.avg = 17; }
   if (v.fast > 1800) { v.pixels = Math.min(v.ceiling, v.pixels * 1.18); v.fast = 0; }
 }
 

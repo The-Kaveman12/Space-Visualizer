@@ -20,11 +20,14 @@ app_log() { adb logcat -d -s SpaceVisualizer:V AndroidRuntime:E chromium:I; }
 wait_for() { for _ in $(seq "$2"); do app_log | grep -q "$1" && return 0; sleep 3; done; return 1; }
 
 wait_for "page ready" 30 || echo "The page did not finish loading"
-sleep 10
+sleep 30
 adb exec-out screencap -p > smoke/1-start.png
 # Software rendering is slow, so give each tap on "Listen to my music" time to land.
+# The button sits a fixed distance above the bottom edge (193 css px + 4% of the height).
+H=$(adb shell dumpsys window displays | grep -oE 'cur=[0-9]+x[0-9]+' | sed -n '1s/.*x//p')
+Y=$((H * 96 / 100 - 193 * 420 / 160)); echo "Screen height $H, tapping at $Y"
 for _ in 1 2 3 4; do
-  adb shell input tap 540 1796
+  adb shell input tap 540 $Y
   wait_for "direct listening" 7 && break
 done
 # Play a ringtone from outside the app, to check that another program's sound is heard.

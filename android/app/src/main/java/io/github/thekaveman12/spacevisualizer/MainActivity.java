@@ -73,6 +73,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean playing() { return getSystemService(AudioManager.class).isMusicActive(); }
         @JavascriptInterface public void stop() { runOnUiThread(MainActivity.this::stopListening); }
         @JavascriptInterface public void start(String how) {
+            Log.i("SpaceVisualizer", "asked for " + how);
             runOnUiThread(() -> withMic(() -> { if ("capture".equals(how)) askCapture(); else startDirect(); }, () -> report("denied")));
         }
     }
@@ -145,6 +146,7 @@ public final class MainActivity extends Activity {
             if ("blob".equals(r.getUrl().getScheme()) || "data".equals(r.getUrl().getScheme())) return null;
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
         }
+        @Override public void onPageFinished(WebView v, String url) { Log.i("SpaceVisualizer", "page ready"); }
         @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !PAGE.equals(r.getUrl().toString()); }
         @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { recreate(); return true; }
     }

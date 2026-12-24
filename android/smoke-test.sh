@@ -16,18 +16,27 @@ adb install "$APK"
 adb shell pm grant $PKG android.permission.RECORD_AUDIO
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
-sleep 25
+app_log() { adb logcat -d -s SpaceVisualizer:V AndroidRuntime:E chromium:I; }
+wait_for() { for _ in $(seq "$2"); do app_log | grep -q "$1" && return 0; sleep 3; done; return 1; }
+
+wait_for "page ready" 30 || echo "The page did not finish loading"
+sleep 10
 adb exec-out screencap -p > smoke/1-start.png
-adb shell input tap 540 1796          # "Listen to my music"
-sleep 4
+# Software rendering is slow, so give each tap on "Listen to my music" time to land.
+for _ in 1 2 3 4; do
+  adb shell input tap 540 1796
+  wait_for "direct listening" 7 && break
+done
 # Play a ringtone from outside the app, to check that another program's sound is heard.
-SONG=$(adb shell 'ls /product/media/audio/ringtones/*.ogg /system/media/audio/ringtones/*.ogg 2>/dev/null | head -1' | tr -d '\r')
-adb shell "timeout 12 stagefright -a -o '$SONG'" > smoke/player.txt 2>&1 || true
+SONG=$(adb shell 'ls /product/media/audio/ringtones/*.ogg /system/media/audio/ringtones/*.ogg 2>/dev/null' | tr -d '\r' | head -1 || true)
+echo "Playing: $SONG"
+adb shell "timeout 12 stagefright -a -o '$SONG'" 2>&1 | tail -5 || true
 adb exec-out screencap -p > smoke/2-listening.png
 adb logcat -d > smoke/logcat.txt
-grep -E 'SpaceVisualizer|AndroidRuntime' smoke/logcat.txt | tail -40 || true
+echo "--- app log"; app_log | cut -c1-300 | tail -60
+echo "--- front window"; adb shell dumpsys window | grep -E 'mCurrentFocus|cur=' | head -5 || true
 
-adb shell pidof $PKG
-! grep -E "FATAL EXCEPTION|SpaceVisualizer: page:|page missing" smoke/logcat.txt
-grep -q "direct listening started" smoke/logcat.txt
-grep -q "hearing audio" smoke/logcat.txt && echo "Heard another program's sound." || echo "::warning::No outside sound was heard on the emulator"
+adb shell pidof $PKG > /dev/null || { echo "::error::The app is not running"; exit 1; }
+if app_log | grep -E "FATAL EXCEPTION|SpaceVisualizer: page:|page missing"; then echo "::error::The app reported an error"; exit 1; fi
+app_log | grep -q "direct listening started" || { echo "::error::Direct listening did not start"; exit 1; }
+if app_log | grep -q "hearing audio"; then echo "Heard another program's sound."; else echo "::warning::No outside sound was heard on the emulator"; fi

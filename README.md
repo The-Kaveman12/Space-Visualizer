@@ -26,7 +26,7 @@ Download **SpaceVisualizer.apk** from the [latest release](../../releases/latest
 
 Android puts all three behind the microphone permission. Sound is analyzed on the phone, and the app has no internet permission.
 
-**Releasing a new version:** push a tag such as `v1.0.1`. The workflow builds the app, launches it on an emulator and publishes the release.
+**Releasing a new version:** open Actions → Android app → Run workflow and type a version such as `1.0.1`. The workflow builds the app, launches it on an emulator and publishes the release.
 
 **Signing key:** `android/sideload.keystore` and its password are in this repository on purpose, so each version installs over the last. Anyone who can read the repository can sign an app with it. Only install builds from your own releases, and use a private key if you ever publish to a store.
 

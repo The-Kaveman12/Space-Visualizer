@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Space Visualizer</title>
+<meta name="claude:search" content="A full-screen space music visualizer. Five real-time scenes (black hole, wormhole, star, ringed planet, nebula) react to music from the microphone, a song file or a built-in synth track. Drag to look around, tap for controls. Dark, glowing, WebGL audio visualizer.">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{color-scheme:dark;--ink:#f3efe9;--dim:#b9b2ad;--hot:#ffb27a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);overflow:hidden;overscroll-behavior:none;
+  font:16px/1.45 "Avenir Next",Roboto,"Segoe UI",system-ui,sans-serif}
+[hidden]{display:none!important}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;border:0;border-radius:12px;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;
+  padding:max(28px,6vh) 24px max(24px,4vh);pointer-events:none;transition:opacity .6s;
+  background:linear-gradient(#000a,#0000 32%,#0000 48%,#000d 78%)}
+#start>*{width:100%;max-width:420px;margin-inline:auto}
+#start.gone{opacity:0;visibility:hidden;transition:opacity .6s,visibility 0s .6s}
+h1{font-size:clamp(38px,11vw,56px);line-height:1;font-weight:700;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+#start p{margin:0;color:var(--dim);max-width:34ch}
+.go{display:grid;gap:10px;pointer-events:auto}
+.go button{background:#ffffff1c;padding:12px 18px;font-weight:600;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.go .main{background:var(--hot);color:#1d0d04;min-height:54px}
+.go small{color:var(--dim);font-size:13px;text-align:center;margin-top:4px}
+@media (max-height:500px) and (orientation:landscape){
+  #start{flex-direction:row;align-items:center;gap:32px;padding:16px 32px}#start>*{flex:1;margin:0}h1{font-size:38px}
+}
+#bar{position:fixed;inset:auto 0 0;padding:44px 14px max(16px,2.5vh);background:linear-gradient(#0000,#000c 40%);
+  transition:opacity .35s,transform .35s}
+#bar.off{opacity:0;transform:translateY(16px);pointer-events:none;visibility:hidden;transition:opacity .35s,transform .35s,visibility 0s .35s}
+#bar>div{max-width:520px;margin-inline:auto}
+.nav{display:flex;align-items:center;justify-content:space-between}
+.nav button{width:56px;font-size:28px;line-height:1}
+#name{font-size:22px;font-weight:700}
+.tog{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px auto 10px}
+.tog button{background:#ffffff1a;font-size:14px;font-weight:600;padding:0 4px}
+.tog button[aria-pressed=true]{background:var(--ink);color:#111}
+label{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--dim)}
+input[type=range]{flex:1;min-width:0;height:44px;accent-color:var(--hot)}
+#toast{position:fixed;top:max(20px,4vh);left:50%;translate:-50% 0;width:max-content;max-width:calc(100vw - 40px);
+  padding:12px 18px;border-radius:14px;background:#15110fe8;font-size:15px;text-align:center;opacity:0;transition:opacity .4s;pointer-events:none}
+#toast.on{opacity:1}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Music-reactive space scene"></canvas>
+
+<section id="start">
+  <header>
+    <h1>Space Visualizer</h1>
+    <p>Play some music and fly through it. Five scenes, all driven by the sound.</p>
+  </header>
+  <div class="go">
+    <button class="main" id="mic">Listen to my music</button>
+    <button id="tab" hidden>Share a tab's audio</button>
+    <button id="pick">Choose song files</button>
+    <button id="demo">Play the built-in track</button>
+    <small id="hint">Listening uses the microphone, so play through your speaker, not headphones. Contains flashing light.</small>
+  </div>
+</section>
+
+<section id="bar" class="off" aria-label="Controls">
+  <div class="nav">
+    <button id="prev" aria-label="Previous scene">‹</button>
+    <span id="name" aria-live="polite"></span>
+    <button id="next" aria-label="Next scene">›</button>
+  </div>
+  <div class="tog">
+    <button id="color">Colors</button>
+    <button id="mirror" aria-pressed="false">Kaleidoscope</button>
+    <button id="auto" aria-pressed="true">Auto-tour</button>
+    <button id="calm" aria-pressed="false">Calm</button>
+    <button id="full">Full screen</button>
+    <button id="source">Change music</button>
+  </div>
+  <div><label for="sens">Sensitivity <input id="sens" type="range" min="-18" max="18" value="0" step="1"></label></div>
+</section>
+<div id="toast" role="status"></div>
+<input id="file" type="file" accept="audio/*" multiple hidden>
+
+<!-- =====================================================================
+     SHADERS. Each scene is one fragment shader that defines `vec3 scene()`.
+     uHist holds the last ~2 seconds of the spectrum: x = pitch, y = time.
+     hist(pitch, age) is how every scene turns sound into shape.
+     ===================================================================== -->
+<script type="x-shader" id="common">
+uniform vec2 uRes, uLook;
+uniform float uTime, uFlow, uBass, uMid, uTreb, uLevel, uBeat, uHead;
+uniform vec3 uA, uB, uC;
+uniform vec4 uShock;            // progress 0..1 of the last four beats
+uniform sampler2D uHist;
+uniform sampler3D uNoise;
+out vec4 outColor;
+#define TAU 6.2831853
+
+mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
+float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+vec3 hash3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
+float noise(vec3 p){ p-=.5; vec3 i=floor(p), f=p-i; return texture(uNoise,(i+f*f*(3.-2.*f)+.5)/32.).r; }
+float fbm(vec3 p){ return noise(p)*.52+noise(p*2.03+7.)*.27+noise(p*4.1+3.)*.14+noise(p*8.3+1.)*.07; }
+float hist(float f,float age){ return texture(uHist,vec2(clamp(f,.01,.99),uHead-clamp(age,0.,.95))).r; }
+float mir(float a){ return abs(fract(a/TAU)*2.-1.); }   // angle -> 0..1..0, no seam
+vec3 pal(float t){
+  t=fract(t)*3.;
+  return t<1. ? mix(uA,uB,smoothstep(0.,1.,t)) : t<2. ? mix(uB,uC,smoothstep(0.,1.,t-1.)) : mix(uC,uA,smoothstep(0.,1.,t-2.));
+}
+
+void orbit(vec2 uv,float dist,float yaw,float pitch,float roll,float foc,out vec3 ro,out vec3 rd){
+  uv*=rot(roll); yaw+=uLook.x; pitch=clamp(pitch+uLook.y,-1.45,1.45);
+  ro=dist*vec3(cos(pitch)*sin(yaw),sin(pitch),cos(pitch)*cos(yaw));
+  vec3 f=-normalize(ro), r=normalize(cross(f,vec3(0,1,0))), u=cross(r,f);
+  rd=normalize(f*foc+r*uv.x+u*uv.y);
+}
+float starLayer(vec3 d,float n,float keep){
+  vec3 p=d*n, id=floor(p), h=hash3(id);
+  if(h.x>keep) return 0.;
+  float r=length(fract(p)-.5-(h.yzx-.5)*.6);
+  float tw=.55+1.8*hist(h.y,0.);
+  return pow(max(0.,1.-r*4.5),3.)*tw*(.4+h.z);
+}
+vec3 sky(vec3 d){
+  float s=starLayer(d,26.,.22)*1.5+starLayer(d.zxy,52.,.2);
+  float band=exp(-pow(dot(d,normalize(vec3(.35,.8,-.3)))*2.6,2.));
+  float n=fbm(d*5.+vec3(0,0,uTime*.01));
+  vec3 c=vec3(1.,.96,.9)*s;
+  c+=mix(uC,uB,n)*band*pow(n,3.)*(.55+1.1*uMid);
+  c+=uA*pow(fbm(d*3.+9.),5.)*.6;
+  return c;
+}
+</script>
+
+<script type="x-shader" id="s-hole">
+// Light rays are integrated around a Schwarzschild black hole, so the disc
+// bends over the top of the shadow. Sound leaves the horizon and rides outward.
+vec4 disc(vec3 h,vec3 v){
+  float r=length(h.xz);
+  if(r<2.||r>8.6) return vec4(0);
+  float a=atan(h.z,h.x), k=(r-2.)/6.6, w=4.2/pow(r,1.5), n=0.;
+  for(int j=0;j<2;j++){                       // two cross-faded phases keep the swirl from winding up
+    float ph=fract(uFlow*.11+.5*float(j));
+    float an=a+w*(ph-.5)*7.+uFlow*.22;
+    n+=fbm(vec3(cos(an)*r,sin(an)*r,float(j)*9.+r*1.6)*.95)*(1.-abs(2.*ph-1.));
+  }
+  float lane=noise(vec3(r*5.,cos(a)*.6,sin(a)*.6+uFlow*.1));
+  float s=hist(mir(a+uFlow*.13),k*.55);
+  float d=smoothstep(0.,.07,k)*smoothstep(1.,.45,k)*smoothstep(.28,.72,n*.75+lane*.3);
+  vec3 vel=normalize(vec3(-h.z,0.,h.x));
+  float dop=pow(1./(1.+.62/sqrt(r*.5)*dot(vel,normalize(v))),2.4);
+  vec3 c=mix(vec3(1.,.86,.66),pal(k*.62+.02),smoothstep(-.08,.22,k));
+  float e=(.22+.7*uBass*(1.-k)+2.6*s*s)*(1./(.4+k*2.2));
+  for(int i=0;i<4;i++){ float g=uShock[i]; e+=2.4*exp(-pow((r-2.-g*7.)*2.6,2.))*(1.-g); }
+  return vec4(c*e*d*dop,clamp(d*1.15,0.,.94));
+}
+vec3 scene(vec2 uv){
+  vec3 ro,p,v;
+  orbit(uv,11.5-.35*uBeat,uTime*.045,.2+.1*sin(uTime*.07),.42+.12*sin(uTime*.05),1.42,ro,v);
+  p=ro+v*(2.+.25*hash(gl_FragCoord.xy+fract(uTime)*61.));
+  vec3 L=cross(p,v), col=vec3(0); float h2=dot(L,L), T=1., near=99.; bool fell=false;
+  for(int i=0;i<105;i++){
+    float r2=dot(p,p), r=sqrt(r2); near=min(near,r);
+    if(r<1.){ fell=true; break; }
+    if((r>13.&&dot(p,v)>0.)||T<.03) break;
+    float rho=length(p.xz), y=abs(p.y);
+    float dt=min(clamp(.14*r,.05,.7),.2+.5*rho);
+    v+=-1.5*h2*p/(r2*r2*r)*dt;
+    vec3 q=p+v*dt;
+    float jw=.16+.05*y;                      // polar jets carry bass pulses
+    float jet=exp(-rho*rho/(jw*jw))*smoothstep(.9,1.8,y)*exp(-y*.22);
+    float js=hist(.06,y*.075); col+=T*mix(uC,vec3(1),.25)*jet*dt*(.12+2.8*js*js);
+    if(q.y*p.y<0.){ vec4 d=disc(mix(p,q,p.y/(p.y-q.y)),v); col+=T*d.rgb; T*=1.-d.a; }
+    p=q;
+  }
+  if(!fell) col+=T*sky(normalize(v));
+  col+=T*uB*exp(-pow((near-1.5)*7.,2.))*(.25+.9*uTreb)*(fell?.0:1.);
+  return col;
+}
+</script>
+
+<script type="x-shader" id="s-worm">
+// A bending tunnel whose wall is the song itself: around = pitch, ahead = the past.
+vec2 path(float z){ return vec2(sin(z*.09)*1.9+sin(z*.037)*1.4,cos(z*.071)*1.6); }
+vec3 scene(vec2 uv){
+  float z0=uFlow*5.;
+  vec3 ro=vec3(path(z0),z0), f=normalize(vec3(path(z0+4.),z0+4.)-ro);
+  vec3 r=normalize(cross(vec3(0,1,0),f)), u=cross(f,r);
+  uv*=rot(uFlow*.09);
+  vec3 rd=normalize(f*(1.05-.12*uBeat)+r*uv.x+u*uv.y);
+  rd.xz*=rot(uLook.x); rd.yz*=rot(uLook.y);
+  float t=.15+.25*hash(gl_FragCoord.xy+fract(uTime)*17.), glow=0.; vec3 col=vec3(0), gc=vec3(0); bool hit=false;
+  float a=0.,h=0.,zc=0.,ac=0.; vec3 p;
+  for(int i=0;i<64;i++){
+    p=ro+rd*t; vec2 q=p.xy-path(p.z);
+    float rr=length(q); a=atan(q.y,q.x)+p.z*.05;
+    ac=(floor(a/TAU*44.)+.5)/44.*TAU; zc=floor(p.z)+.5;
+    float dist=max(0.,p.z-z0);
+    h=hist(mir(ac),max(0.,zc-z0)/52.);
+    float d=2.35-h*h*1.05-rr;
+    if(d<.012*(1.+t*.1)){ hit=true; break; }
+    float st=clamp(d*.62,.03,1.5);
+    gc+=pal(mir(ac)*.55+zc*.012)*h*h*exp(-d*5.)*st*exp(-t*.035);
+    t+=st; if(t>48.) break;
+  }
+  col+=gc*.55;
+  if(hit){
+    vec2 cell=vec2(fract(a/TAU*44.),fract(p.z));
+    vec2 e=smoothstep(vec2(0),vec2(.14,.07),cell)*smoothstep(vec2(0),vec2(.14,.07),1.-cell);
+    float box=e.x*e.y;
+    vec3 base=pal(mir(ac)*.55+zc*.012);
+    float n=fbm(vec3(cos(a)*3.,sin(a)*3.,p.z*.6));
+    vec3 c=base*(.03+.22*n*n+2.*h*h*h)*box+base*(1.-box)*(.02+.12*h);
+    for(int i=0;i<4;i++){ float g=uShock[i]; c+=mix(base,vec3(1),.5)*1.8*exp(-pow((p.z-z0-g*46.)*.55,2.))*(1.-g); }
+    col+=c*exp(-t*.045);
+  }
+  col+=mix(uB,vec3(1),.45)*(1.-exp(-t*t*.0006))*(.25+.9*uBass);   // light at the far end
+  float R=length(uv), an=atan(uv.y,uv.x)/TAU+.5;                    // star streaks
+  for(int i=0;i<3;i++){
+    float N=46.+37.*float(i), id=floor(an*N), rn=hash(vec2(id,float(i)*7.+1.));
+    float s=fract((.4+rn)/(R+.03)*.35+uFlow*(.7+rn)+rn*9.);
+    float w=smoothstep(.5,.1,abs(fract(an*N)-.5));
+    col+=vec3(1.,.95,.9)*w*smoothstep(.86,1.,s)*step(rn,.42)*smoothstep(.05,.7,R)*(.25+1.5*hist(rn*2.,0.));
+  }
+  return col;
+}
+</script>
+
+<script type="x-shader" id="s-star">
+// A living star. Its surface is contoured by noise, and each contour is a pitch.
+vec3 moon(vec3 ro,vec3 rd,vec3 c,float r,vec3 tint,inout float tmin,vec3 col){
+  vec3 o=ro-c; float b=dot(o,rd), d=b*b-dot(o,o)+r*r;
+  if(d<0.) return col;
+  float t=-b-sqrt(d); if(t<0.||t>tmin) return col;
+  tmin=t; vec3 n=(o+rd*t)/r, l=normalize(-c);
+  float k=max(0.,dot(n,l)), rim=pow(1.-max(0.,dot(n,-rd)),3.);
+  return tint*(k*(.5+.8*fbm(n*3.+c.y*9.))*(1.1+1.4*uBass)+rim*k*.8)+.012;
+}
+vec3 scene(vec2 uv){
+  vec3 ro,rd; float roll=.2*sin(uTime*.06);
+  orbit(uv,4.7,uTime*.06,.12+.15*sin(uTime*.05),roll,1.5,ro,rd);
+  float R=1.2+.1*uBass+.05*uBeat, tca=-dot(ro,rd), b=length(ro+rd*tca), x=max(0.,(b-R)/R), ts=1e3;
+  vec3 col=sky(rd)*(.35+.65*smoothstep(.1,1.2,x));
+  float a=atan(uv.y,uv.x); vec2 ca=vec2(cos(a),sin(a));
+  float s=hist(mir(a+1.57+uTime*.03),x*.22);
+  float fl=noise(vec3(ca*3.2,x*1.3-uFlow*1.1)), fi=noise(vec3(ca*11.,x*1.1-uFlow*1.9+20.));
+  float reach=5.2-3.6*s;
+  float cor=exp(-x*reach)*(.2+2.6*s*s)*(.35+1.5*fl*fl+1.3*fi*fi);
+  float ray=pow(noise(vec3(ca*7.,uFlow*.35)),4.)*exp(-x*1.1)*(.5+2.5*uTreb);
+  vec3 cc=mix(mix(vec3(1.,.92,.78),uA,.35),pal(.05+x*.38),smoothstep(0.,.7,x));
+  col+=cc*(cor*1.15+ray*.6+.05/(x*3.+.09)*(.5+.8*uLevel));
+  for(int i=0;i<4;i++){ float g=uShock[i]; col+=pal(.3+g*.5)*.8*exp(-pow((x-g*2.6)*(9.-5.*g),2.))*(1.-g)*(1.-g)*(.4+fl); }
+  if(b<R){
+    ts=tca-sqrt(R*R-b*b); vec3 n=(ro+rd*ts)/R;
+    float mu=max(0.,dot(n,-rd));
+    vec3 q=n*2.3; q.xz*=rot(uTime*.05);
+    vec3 w=vec3(fbm(q+uFlow*.13),fbm(q+5.2-uFlow*.1),fbm(q+9.7))-.5;
+    float f=fbm(q*1.25+w*2.9), g=noise(q*7.+w*9.+uFlow*.5);
+    float band=clamp((f-.25)*2.,0.,1.);
+    float e=hist(band,.0);
+    float vein=pow(1.-abs(2.*fract(f*7.)-1.),5.);
+    vec3 c=mix(uA*.12,uA*.95,smoothstep(.3,.56,f));
+    c=mix(c,vec3(1.,.8,.45)*1.2,smoothstep(.54,.82,f+.12*uBass));
+    c*=.65+.7*g; c+=pal(band*.5)*(e*e*1.7+vein*(.15+1.6*e*e));
+    c*=.45+.75*mu; c+=uA*pow(1.-mu,3.)*1.7;
+    col=c*(.75+.55*uBass);
+  }
+  float tm=ts;
+  for(int i=0;i<3;i++){
+    float k=float(i), an=uFlow*(.32-.07*k)+k*2.2, rr=1.95+.42*k;
+    vec3 c=vec3(cos(an)*rr,sin(an*1.+k)*.28*(k-.6),sin(an)*rr);
+    col=moon(ro,rd,c,.085+.05*k*(2.4-k)+.05*hist(.15+.3*k,0.),mix(vec3(.9),k<.5?uC:k<1.5?uB:uA,.6),tm,col);
+  }
+  return col;
+}
+</script>
+
+<script type="x-shader" id="s-ring">
+// Rings played like a record: radius = pitch, angle = time since the needle passed.
+const int SL=20; const float R0=2.15, R1=4.5, PR=1.6;
+vec3 scene(vec2 uv){
+  vec3 ro,rd, L=normalize(vec3(.75,.42,.35));
+  orbit(uv,8.6,uTime*.05,.42+.12*sin(uTime*.08),-.4+.1*sin(uTime*.045),1.62,ro,rd);
+  vec3 col=sky(rd); float tp=1e3, b=dot(ro,rd), d=b*b-dot(ro,ro)+PR*PR, rim=0.;
+  float cl=length(ro-rd*b);
+  if(d>0.&&b<0.){
+    tp=-b-sqrt(d); vec3 n=(ro+rd*tp)/PR, m=n; m.xz*=rot(uFlow*.12);
+    float tb=fbm(m*vec3(2.,5.,2.)+vec3(uFlow*.05,0,0)), lat=n.y*3.1+(tb-.5)*.95;
+    float bands=noise(vec3(4.,lat*3.2,2.)), fine=noise(vec3(9.,lat*11.,1.));
+    vec3 c=mix(uA,uB,smoothstep(.3,.7,bands))*(.55+.6*fine);
+    c=mix(c,vec3(1.,.95,.88),smoothstep(.58,.85,tb)*.5);
+    float dl=dot(n,L), day=smoothstep(-.12,.7,dl);
+    vec3 hp=ro+rd*tp; float tl=-hp.y/L.y, hr=length(hp.xz+L.xz*tl);
+    float sh=tl>0.?smoothstep(R0,R0+.2,hr)*smoothstep(R1,R1-.3,hr)*.55:0.;
+    float e=hist(clamp(abs(lat)*.33,0.,1.),0.);
+    col=c*day*(1.-sh)*1.15;
+    col+=pal(.55+abs(lat)*.12)*e*e*(1.-day)*(.3+1.6*tb*tb*2.);          // storms on the night side
+    float au=smoothstep(.62,.8,abs(n.y))*smoothstep(1.,.84,abs(n.y));
+    col+=uC*au*pow(noise(vec3(m.xz*7.,uFlow*.8)),2.)*(.3+5.*uTreb);     // aurora
+    col+=mix(uB,vec3(1),.3)*pow(1.-max(0.,dot(n,-rd)),3.2)*(.15+day*1.3);
+  }else col+=uB*exp(-(cl-PR)*7.)*.55*(b<0.?1.:0.);
+  vec3 acc=vec3(0); float T=1., H=.8, dir=sign(ro.y);
+  for(int i=0;i<=SL;i++){
+    float y=dir*H*(1.-2.*float(i)/float(SL)), t=(y-ro.y)/rd.y;
+    if(t<0.) continue;
+    if(t>tp){ break; }
+    vec3 h=ro+rd*t; float r=length(h.xz); if(r<R0||r>R1) continue;
+    float ri=floor((r-R0)/.1175), rc=R0+(ri+.5)*.1175, fr=(ri+.5)/20.;
+    float w=uFlow*.55/pow(rc,1.1), N=floor(rc*15.), a=atan(h.z,h.x)+w, ai=floor(a/TAU*N);
+    float age=fract((ai+.5)/N-uTime*.02), hh=hist(fr,age*.8)*(1.-.45*age);
+    vec2 c=vec2(fract((r-R0)/.1175),fract(a/TAU*N));
+    float box=smoothstep(.06,.2,c.x)*smoothstep(.94,.8,c.x)*smoothstep(.05,.2,c.y)*smoothstep(.95,.8,c.y);
+    float ay=abs(y), rn=hash(vec2(ai,ri));
+    float bl=dot(h,L), far=dot(h,h)-bl*bl; float lit=(bl<0.&&far<PR*PR)?.22:1.;
+    vec3 tint=pal(fr*.62+.05);
+    if(ay<.03){                                                       // icy ring plane
+      float dust=smoothstep(.25,.7,noise(vec3(r*7.,3.,5.)))*(.35+.65*rn);
+      vec3 e=mix(vec3(.9,.86,.8),tint,.45)*dust*.3*lit+tint*hh*hh*.9*box;
+      for(int k=0;k<4;k++){ float g=uShock[k]; e+=tint*1.5*exp(-pow((r-R0-g*3.)*4.,2.))*(1.-g); }
+      acc+=T*e; T*=1.-.62*dust;
+    }else if(hh*hh*H>ay){
+      float top=smoothstep(.16,0.,hh*hh*H-ay);
+      acc+=T*tint*box*(.05+.55*hh*hh*(.2+ay)+top*.5); T*=1.-.5*box;
+    }
+  }
+  return acc+col*T;
+}
+</script>
+
+<script type="x-shader" id="s-neb">
+// Volumetric clouds with lightning on the beat.
+vec3 scene(vec2 uv){
+  uv*=rot(.15*sin(uTime*.05)+uFlow*.02);
+  vec3 ro=vec3(sin(uFlow*.12)*2.,cos(uFlow*.09)*1.5,uFlow*1.15), rd=normalize(vec3(uv,1.25-.1*uBeat));
+  rd.xz*=rot(uLook.x+.25*sin(uTime*.06)); rd.yz*=rot(uLook.y);
+  float t=.4+.35*hash(gl_FragCoord.xy+fract(uTime)*43.), T=1.; vec3 col=vec3(0), Ld=normalize(vec3(.5,.7,.3));
+  for(int i=0;i<46;i++){
+    vec3 p=ro+rd*t; float big=noise(p*.33+4.), st=.2+t*.022;
+    float n=big*.62+noise(p*.9)*.3+noise(p*2.4)*.14+noise(p*5.7)*.06;
+    float d=smoothstep(.57,.9,n+.05*uBass)*smoothstep(.3,1.6,t);
+    if(d>.005){
+      float n2=noise((p+Ld*.7)*.33+4.)*.62+noise((p+Ld*.7)*.9)*.3+.1;
+      float lit=clamp(.55+(n-n2)*3.2,0.,1.6);
+      float f=clamp((big-.3)*2.,0.,1.), s=hist(f,t*.05);
+      vec3 c=pal(big*1.35+.1+p.z*.012);
+      vec3 e=c*(.04+.42*lit*lit)+pal(big*1.35+.35)*s*s*1.5*(1.-.4*d);
+      for(int k=0;k<4;k++){
+        float g=uShock[k], a=float(k)*2.4+1.; vec3 fp=ro+vec3(cos(a)*1.6,sin(a)*1.5,3.6+float(k)*1.1);
+        e+=mix(c,vec3(1),.55)*(1.-g)*(1.-g)*step(g,.999)*2.2/(1.+5.*dot(p-fp,p-fp));
+      }
+      float al=1.-exp(-d*st*2.6);
+      col+=T*al*e*exp(-t*.05); T*=1.-al; if(T<.03) break;
+    }
+    t+=st;
+  }
+  return col+T*sky(rd)*1.2;
+}
+</script>
+
+<script type="x-shader" id="dust-v">
+// Star dust: no buffers, every particle is derived from its index. Each follows one pitch.
+uniform float uAspect,uPx; out vec3 vC; out float vS;
+float h1(uint n){ n=(n<<13U)^n; n=n*(n*n*15731U+789221U)+1376312589U; return float(n&0x7fffffffU)/2147483647.; }
+void main(){
+  uint i=uint(gl_VertexID)*4U+17U; float a=h1(i),b=h1(i+1U),c=h1(i+2U),d=h1(i+3U);
+  float s=hist(d,0.), z=fract(c-uFlow*.045)*9.+.05;
+  vec2 q=(vec2(a,b)*2.-1.)*7.; q*=rot(uFlow*.03);
+  vec2 m=uAspect>1.?vec2(1./uAspect,1.):vec2(1.,uAspect);
+  gl_Position=vec4(q/z*1.4*m,0.,1.);
+  vS=smoothstep(0.,.9,z)*smoothstep(9.,5.,z)*(.12+1.5*s*s); vC=mix(vec3(1.),pal(d*.7),.65);
+  gl_PointSize=clamp(uPx*(.007+.02*s)*(2.2/z+.4),1.5,46.);
+}
+</script>
+<script type="x-shader" id="dust-f">
+in vec3 vC; in float vS; out vec4 o;
+void main(){ float r=length(gl_PointCoord*2.-1.); o=vec4(vC*vS*(exp(-r*r*7.)*1.2+exp(-r*r*50.)*1.6)*smoothstep(1.,.7,r),1.); }
+</script>
+
+<script type="x-shader" id="blur-f">
+uniform sampler2D uT; uniform vec2 uD; uniform float uCut; out vec4 o;
+vec3 g(vec2 p){ vec3 c=min(texture(uT,p).rgb,vec3(9.)); float l=max(c.r,max(c.g,c.b)); return c*(uCut>0.?smoothstep(uCut*.5,uCut*1.6,l):1.); }
+void main(){
+  vec2 p=gl_FragCoord.xy*uP; vec3 c=g(p)*.227;
+  c+=(g(p+uD*1.385)+g(p-uD*1.385))*.316+(g(p+uD*3.231)+g(p-uD*3.231))*.0703; o=vec4(c,1.);
+}
+</script>
+<script type="x-shader" id="post-f">
+uniform sampler2D uT,uG1,uG2; uniform vec2 uRes; uniform float uTime,uBeat,uWarp,uKal,uCalm; uniform vec4 uShock; out vec4 o;
+vec2 fit; float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
+vec2 st(vec2 q){ return q/fit*.5+.5; }
+vec3 smp(vec2 q){ vec2 p=st(q); return texture(uT,p).rgb+texture(uG1,p).rgb*.32+texture(uG2,p).rgb*.38; }
+void main(){
+  fit=uRes/min(uRes.x,uRes.y); vec2 q=(gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y);
+  if(uKal>.001){ float r=length(q),a=atan(q.y,q.x)+uTime*.06,s=3.14159265/3.; a=abs(mod(a,s)-s*.5)-uTime*.03;
+    vec2 k=vec2(cos(a),sin(a))*r; k=abs(mod(k+fit,4.*fit)-2.*fit)-fit; q=mix(q,k,uKal); }
+  float r=length(q)+1e-4; vec2 d=q/r;
+  for(int i=0;i<4;i++){ float g=uShock[i],x=(r-g*2.4)*5.; q+=d*x*exp(-x*x)*.045*(1.-g)*(1.-uCalm); }
+  vec3 c; float ca=(.0015+.007*uBeat*(1.-uCalm))*r;
+  c=vec3(smp(q*(1.+ca)).r,smp(q).g,smp(q*(1.-ca)).b);
+  if(uWarp>.01){ vec3 s=vec3(0); float j=h(gl_FragCoord.xy);
+    for(int i=0;i<12;i++) s+=smp(q*(1.-uWarp*.72*(float(i)+j)/12.));
+    c=mix(c,s/12.*(1.+1.3*uWarp),min(1.,uWarp*2.)); }
+  // Auto exposure from the average of the bloom, then a tone curve that keeps bright colours colourful.
+  float avg=dot(textureLod(uG2,vec2(.5),12.).rgb,vec3(.333)); c*=1.4/(1.+3.*avg);
+  float pk=max(c.r,max(c.g,c.b))+1e-4; vec3 hue=c/pk*(1.-exp(-pk*1.25)); c=mix(1.-exp(-c*1.25),hue,.62);
+  c=mix(c,c*c*(3.-2.*c),.45);
+  c*=1.-.38*smoothstep(.7,2.3,r); c=pow(clamp(c,0.,1.),vec3(.95));
+  o=vec4(c+(h(gl_FragCoord.xy+fract(uTime))-.5)*.022,1.);
+}
+</script>
+
+<script>
+'use strict';
+{
+const $ = id => document.getElementById(id);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const store = { get(k){ try { return localStorage.getItem('sv-' + k); } catch { return null; } },
+                set(k, v){ try { localStorage.setItem('sv-' + k, v); } catch {} } };
+let toastT;
+function toast(msg, ms = 4200){
+  $('toast').textContent = msg; $('toast').classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), ms);
+}
+
+/* ================================ AUDIO ================================ */
+const BANDS = 64, HISTORY = 128;
+const audio = {
+  ctx: null, analyser: null, stop: null, kind: null, sens: +(store.get('sens') ?? 0),
+  spec: new Float32Array(BANDS), prev: new Float32Array(BANDS),
+  lo: new Float32Array(BANDS).fill(-90), hi: new Float32Array(BANDS).fill(-60),
+  bass: 0, mid: 0, treb: 0, level: 0, beat: 0, beatHit: false,
+  flux: [], since: 9, quiet: 0,
+
+  async open(){
+    if (!this.ctx) {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 4096; this.analyser.smoothingTimeConstant = .35;
+      this.bins = new Float32Array(this.analyser.frequencyBinCount);
+    }
+    await this.ctx.resume();
+  },
+  use(kind, stop){ this.stop?.(); this.kind = kind; this.stop = stop; this.quiet = 0; this.hi.fill(-60); this.lo.fill(-90); },
+
+  async mic(){
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('insecure');
+    // Voice processing would strip the music out, so all of it is turned off.
+    const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    await this.open();
+    const n = this.ctx.createMediaStreamSource(s); n.connect(this.analyser);
+    this.use('mic', () => { n.disconnect(); s.getTracks().forEach(t => t.stop()); });
+  },
+  async tab(){
+    const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { suppressLocalAudioPlayback: false } });
+    if (!s.getAudioTracks().length) { s.getTracks().forEach(t => t.stop()); throw new Error('noaudio'); }
+    await this.open();
+    const n = this.ctx.createMediaStreamSource(s); n.connect(this.analyser);
+    this.use('tab', () => { n.disconnect(); s.getTracks().forEach(t => t.stop()); });
+  },
+  async files(list){
+    await this.open();
+    const el = new Audio(), n = this.ctx.createMediaElementSource(el); let i = 0, url, bad = 0;
+    n.connect(this.analyser); n.connect(this.ctx.destination);
+    const play = () => { if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(list[i]); el.src = url; el.play().catch(() => {}); };
+    el.onplaying = () => { bad = 0; };
+    el.onended = () => { i = (i + 1) % list.length; play(); };
+    el.onerror = () => { if (!el.getAttribute('src')) return; toast(`Couldn't play ${list[i].name}`); if (++bad < list.length) { i = (i + 1) % list.length; play(); } };
+    this.use('file', () => { el.onerror = el.onended = null; el.pause(); n.disconnect(); URL.revokeObjectURL(url); });
+    play();
+  },
+  async demo(){ await this.open(); this.use('demo', synth(this.ctx, this.analyser)); },
+
+  /* Every band is measured against its own recent quietest and loudest moments,
+     so a tinny phone speaker still gives full-range movement. */
+  update(dt){
+    const S = this.spec, P = this.prev; P.set(S);
+    let flux = 0, sum = 0, b = 0, m = 0, t = 0;
+    if (this.kind) {
+      this.analyser.getFloatFrequencyData(this.bins);
+      const hz = this.ctx.sampleRate / this.analyser.fftSize, gate = -84 - this.sens;
+      for (let i = 0; i < BANDS; i++) {
+        const f0 = 38 * Math.pow(340, i / BANDS) / hz, f1 = 38 * Math.pow(340, (i + 1) / BANDS) / hz;
+        let db = -140;
+        if (f1 - f0 < 1.5) { const c = (f0 + f1) / 2, k = c | 0; db = this.bins[k] + (this.bins[k + 1] - this.bins[k]) * (c - k); }
+        else for (let k = Math.ceil(f0); k <= f1; k++) db = Math.max(db, this.bins[k]);
+        if (!(db > -140)) db = -140;
+        this.hi[i] = Math.max(gate + 14, db > this.hi[i] ? this.hi[i] + (db - this.hi[i]) * .4 : this.hi[i] - 2.2 * dt);
+        this.lo[i] = db < this.lo[i] ? this.lo[i] + (Math.max(db, -120) - this.lo[i]) * .15 : this.lo[i] + 1.5 * dt;
+        const span = clamp(this.hi[i] - this.lo[i], 20, 42);
+        const v = clamp((db - this.hi[i] + span) / span, 0, 1) * clamp((db - gate) / 10, 0, 1);
+        S[i] += (v - S[i]) * (1 - Math.exp(-dt * (v > S[i] ? 45 : 9)));
+      }
+    } else {                                              // idle: a slow breath behind the start screen
+      const T = performance.now() / 1000;
+      for (let i = 0; i < BANDS; i++) S[i] = .3 + .22 * Math.sin(T * .9 + i * .35) * Math.sin(T * .37 + i * .13);
+    }
+    for (let i = 0; i < BANDS; i++) {
+      const v = S[i], d = Math.max(0, v - P[i]);
+      flux += d * (i < 16 ? 2 : .6); sum += v;
+      if (i < 16) b += v; else if (i < 42) m += v; else t += v;
+    }
+    const ease = (a, x, k) => a + (x - a) * (1 - Math.exp(-dt * k));
+    this.bass = ease(this.bass, Math.pow(b / 16, 1.7), 16); this.mid = ease(this.mid, Math.pow(m / 26, 1.7), 12);
+    this.treb = ease(this.treb, Math.pow(t / 22, 1.7), 14); this.level = ease(this.level, sum / BANDS, 5);
+
+    // Onsets: spectral flux well above its last second. At least .34 s apart, so under 3 flashes a second.
+    flux /= Math.max(dt, .004) * 60;
+    const F = this.flux, n = F.length || 1, avg = F.reduce((a, x) => a + x, 0) / n;
+    const dev = Math.sqrt(F.reduce((a, x) => a + (x - avg) ** 2, 0) / n);
+    this.since += dt; this.beat *= Math.exp(-dt * 5.5);
+    this.beatHit = !!this.kind && F.length > 20 && flux > avg + 1.5 * dev && flux > .55 && this.since > .34;
+    if (this.beatHit) { this.beat = 1; this.since = 0; }
+    F.push(flux); if (F.length > 60) F.shift();
+    this.quiet = this.kind === 'mic' && this.level < .03 ? this.quiet + dt : 0;
+  }
+};
+
+/* A small generative synth track, so there is always something to fly through. */
+function synth(ctx, out){
+  const bus = ctx.createGain(), comp = ctx.createDynamicsCompressor(); bus.gain.value = .55;
+  bus.connect(comp); comp.connect(out); comp.connect(ctx.destination);
+  const echo = ctx.createDelay(1), fb = ctx.createGain(), wet = ctx.createGain();
+  const spb = 60 / 112, st = spb / 4; echo.delayTime.value = st * 3; fb.gain.value = .45; wet.gain.value = .5;
+  echo.connect(fb); fb.connect(echo); echo.connect(wet); wet.connect(bus);
+  const nb = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), nd = nb.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  const hz = n => 440 * 2 ** ((n - 69) / 12);
+  const env = (t, a, peak, d) => { const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0008, t + a + d); return g; };
+  const osc = (type, f, t, len, dest, det = 0) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = det; o.connect(dest); o.start(t); o.stop(t + len); return o; };
+  const kick = t => { const g = env(t, .002, 1, .32); g.connect(bus); const o = osc('sine', 150, t, .4, g); o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(42, t + .11); };
+  const hiss = (t, peak, d, f, type = 'highpass') => { const s = ctx.createBufferSource(), q = ctx.createBiquadFilter(), g = env(t, .002, peak, d); s.buffer = nb; q.type = type; q.frequency.value = f; s.connect(q); q.connect(g); g.connect(bus); s.start(t, Math.random() * .5, d + .1); };
+  const chords = [[45, 57, 60, 64, 71], [41, 57, 60, 65, 67], [48, 55, 60, 64, 71], [43, 55, 59, 62, 69]];
+  const order = [1, 3, 2, 4, 3, 1, 4, 2];
+  let step = 0, next = ctx.currentTime + .1;
+  const tick = () => {
+    if (next < ctx.currentTime - .5) next = ctx.currentTime + .05;
+    while (next < ctx.currentTime + .4) {
+      const bar = step >> 4, s = step & 15, ch = chords[(bar >> 1) & 3], sec = (bar >> 3) & 3, t = next;
+      if (s === 0 && !(bar & 1)) for (const n of ch.slice(1)) for (const det of [-9, 8]) {
+        const f = ctx.createBiquadFilter(), g = ctx.createGain(), L = spb * 8;
+        f.type = 'lowpass'; f.frequency.setValueAtTime(320, t); f.frequency.linearRampToValueAtTime(1700, t + L * .6);
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.045, t + 1); g.gain.linearRampToValueAtTime(0, t + L + .3);
+        f.connect(g); g.connect(bus); osc('sawtooth', hz(n), t, L + .4, f, det);
+      }
+      if (sec !== 3 || bar % 8 > 3) {
+        if (s % 4 === 0) kick(t);
+        if (s % 8 === 4) { hiss(t, .32, .17, 1800, 'bandpass'); hiss(t, .1, .22, 5000); }
+        if (sec > 0 && s % 2 === 0) hiss(t, s % 4 === 2 ? .16 : .06, s % 4 === 2 ? .12 : .04, 8000);
+        if (s % 4 !== 0) { const g = env(t, .005, .36, .17), f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 480 + 350 * sec; f.connect(g); g.connect(bus); osc('sawtooth', hz(ch[0] - 12 + (s === 14 ? 12 : 0)), t, .3, f); }
+      }
+      if (bar > 1 || s % 4 === 0) { const g = env(t, .004, .085, .24), n = ch[order[step % 8]] + 12 + (step % 3 === 0 ? 12 : 0); g.connect(bus); g.connect(echo); osc('triangle', hz(n), t, .35, g); if (sec > 1) osc('square', hz(n + 12), t, .06, g); }
+      step++; next += st;
+    }
+  };
+  tick(); const id = setInterval(tick, 90);
+  return () => { clearInterval(id); bus.gain.setTargetAtTime(0, ctx.currentTime, .05); setTimeout(() => comp.disconnect(), 400); };
+}
+
+/* =============================== GRAPHICS =============================== */
+const SCENES = [
+  { id: 's-hole', name: 'Singularity',   dust: 900,  pal: 0 },
+  { id: 's-worm', name: 'Wormhole',      dust: 0,    pal: 1 },
+  { id: 's-ring', name: 'Vinyl Saturn',  dust: 700,  pal: 2 },
+  { id: 's-star', name: 'Heart of a Star', dust: 900, pal: 3 },
+  { id: 's-neb',  name: 'Storm Nebula',  dust: 1500, pal: 4 }
+];
+const PALETTES = [
+  [[1,.42,.1],[1,.16,.2],[.25,.5,1]],      // ember and ion
+  [[.1,.85,.95],[.3,.25,1],[1,.2,.65]],    // hyperspace
+  [[1,.62,.28],[.95,.3,.42],[.2,.85,.75]], // copper and aurora
+  [[1,.36,.06],[1,.72,.2],[.85,.12,.4]],   // solar
+  [[.95,.2,.45],[.2,.45,1],[.15,.9,.7]],   // emission nebula
+  [[.35,1,.55],[.05,.6,.7],[.85,1,.25]]    // alien
+];
+const canvas = $('c');
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+if (!gl) { $('hint').textContent = 'This browser has no WebGL 2, which the visualizer needs. Try an up-to-date Chrome, Safari or Firefox.'; for (const b of ['mic', 'pick', 'demo']) $(b).disabled = true; throw new Error('WebGL 2 unavailable'); }
+const HDR = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); toast('Graphics were reset. Reloading.'); setTimeout(() => location.reload(), 1200); });
+
+const HEAD = '#version 300 es\nprecision highp float;precision highp int;precision highp sampler3D;\n';
+const FULL = HEAD + 'void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}';
+const src = id => $(id).textContent;
+function program(vs, fs){
+  const p = gl.createProgram();
+  for (const [type, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const o = gl.createShader(type); gl.shaderSource(o, s); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o));
+    gl.attachShader(p, o);
+  }
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const k = gl.getActiveUniform(p, i).name; u[k] = gl.getUniformLocation(p, k); }
+  return { p, u };
+}
+const sceneProgram = s => s.prog ??= program(FULL, HEAD + src('common') + src(s.id) + '\nvoid main(){ vec3 c=scene((gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y)); outColor=vec4(clamp(c,0.,30.),1.); }');
+const dustP = program(HEAD + src('common').replace('out vec4 outColor;', '') + src('dust-v'), HEAD + src('dust-f'));
+const blurP = program(FULL, HEAD + 'uniform vec2 uP;' + src('blur-f'));
+const postP = program(FULL, HEAD + src('post-f'));
+gl.bindVertexArray(gl.createVertexArray());
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+
+function params(target, filter, wrap){
+  gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, filter);
+  for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(target, w, wrap);
+}
+const histTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, histTex);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, BANDS, HISTORY, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(BANDS * HISTORY));
+params(gl.TEXTURE_2D, gl.LINEAR, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+const noiseTex = gl.createTexture();
+{ const N = 32, d = new Uint8Array(N ** 3); let s = 1234567;
+  for (let i = 0; i < d.length; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; d[i] = s & 255; }
+  gl.bindTexture(gl.TEXTURE_3D, noiseTex); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, N, N, N, 0, gl.RED, gl.UNSIGNED_BYTE, d);
+  params(gl.TEXTURE_3D, gl.LINEAR, gl.REPEAT); }
+
+const target = () => ({ tex: gl.createTexture(), fbo: gl.createFramebuffer(), w: 0, h: 0 });
+function size(t, w, h){
+  if (t.w === w && t.h === h) return; t.w = w; t.h = h;
+  gl.bindTexture(gl.TEXTURE_2D, t.tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, HDR ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, HDR ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+  params(gl.TEXTURE_2D, gl.LINEAR, gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
+}
+const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target();
+const bind = (unit, tex, kind = gl.TEXTURE_2D) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, tex); };
+
+const view = {
+  scene: 0, want: 0, warp: 0, warpDir: 0, paletteShift: +(store.get('palette') ?? 0),
+  colors: PALETTES[0].map(c => [...c]), auto: true, sceneAge: 0, kal: 0, kalOn: false,
+  calm: store.get('calm') === '1' || (store.get('calm') === null && matchMedia('(prefers-reduced-motion:reduce)').matches),
+  look: [0, 0], vel: [0, 0], idle: 9, time: 20, flow: 5, shocks: [1, 1, 1, 1], shockI: 0,
+  row: 0, rowT: 0, pixels: 420000, slow: 0, fast: 0, ceiling: 1500000, avg: 16
+};
+const rowBuf = new Uint8Array(BANDS);
+function shock(){ view.shocks[view.shockI] = 0; view.shockI = (view.shockI + 1) % 4; }
+
+function go(i){
+  i = (i + SCENES.length) % SCENES.length; if (i === view.want) return;
+  view.want = i; view.warpDir = 1; view.sceneAge = 0; $('name').textContent = SCENES[i].name;
+}
+
+function step(dt){
+  const v = view, a = audio; a.update(dt);
+  v.time += dt; v.sceneAge += dt; v.idle += dt;
+  v.flow += dt * (.22 + (v.calm ? .55 : 1.05) * a.level + (v.calm ? .2 : .9) * a.beat);
+  if (a.beatHit && !(v.calm && v.shocks.some(s => s < .7))) shock();
+  for (let i = 0; i < 4; i++) v.shocks[i] = Math.min(1, v.shocks[i] + dt * .72);
+
+  // Spectrum history: one row every 1/60 s whatever the display's refresh rate.
+  v.rowT += dt * 60;
+  while (v.rowT >= 1) {
+    v.rowT -= 1; v.row = (v.row + 1) % HISTORY;
+    for (let i = 0; i < BANDS; i++) rowBuf[i] = Math.pow(a.spec[i], 1.5) * 255;   // extra contrast: quiet stays dark
+    bind(0, histTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, v.row, BANDS, 1, gl.RED, gl.UNSIGNED_BYTE, rowBuf);
+  }
+  // Scene change: accelerate, swap at full speed, slow down again.
+  if (v.warpDir > 0) { v.warp += dt * 2.2; if (v.warp >= 1) { v.warp = 1; v.scene = v.want; v.warpDir = -1; } }
+  else if (v.warpDir < 0) { v.warp -= dt * 1.3; if (v.warp <= 0) { v.warp = 0; v.warpDir = 0; } }
+  if (v.auto && a.kind && v.sceneAge > 38 && (a.beatHit || v.sceneAge > 48)) go(v.want + 1);
+
+  const pal = PALETTES[(SCENES[v.scene].pal + v.paletteShift) % PALETTES.length], k = 1 - Math.exp(-dt * 3.5);
+  for (let c = 0; c < 3; c++) for (let j = 0; j < 3; j++) v.colors[c][j] += (pal[c][j] - v.colors[c][j]) * k;
+  v.kal += ((v.kalOn ? 1 : 0) - v.kal) * (1 - Math.exp(-dt * 6));
+  if (!dragging) {
+    for (const j of [0, 1]) { v.look[j] += v.vel[j] * dt; v.vel[j] *= Math.exp(-dt * 2.5); }
+    if (v.idle > 4) for (const j of [0, 1]) v.look[j] *= Math.exp(-dt * .5);
+  }
+  v.look[1] = clamp(v.look[1], -1.3, 1.3);
+}
+
+function common(P, w, h){
+  const v = view, a = audio, u = P.u; gl.useProgram(P.p);
+  gl.uniform2f(u.uRes, w, h); gl.uniform2f(u.uLook, v.look[0], v.look[1]);
+  gl.uniform1f(u.uTime, v.time); gl.uniform1f(u.uFlow, v.flow);
+  gl.uniform1f(u.uBass, a.bass); gl.uniform1f(u.uMid, a.mid); gl.uniform1f(u.uTreb, a.treb); gl.uniform1f(u.uLevel, a.level);
+  gl.uniform1f(u.uBeat, v.calm ? a.beat * .25 : a.beat);
+  gl.uniform1f(u.uHead, (v.row - .5 + v.rowT) / HISTORY);
+  gl.uniform3fv(u.uA, v.colors[0]); gl.uniform3fv(u.uB, v.colors[1]); gl.uniform3fv(u.uC, v.colors[2]);
+  gl.uniform4fv(u.uShock, v.shocks);
+  gl.uniform1i(u.uHist, 0); gl.uniform1i(u.uNoise, 1);
+  bind(0, histTex); bind(1, noiseTex, gl.TEXTURE_3D);
+}
+function blur(from, to, dx, dy, cut){
+  gl.bindFramebuffer(gl.FRAMEBUFFER, to.fbo); gl.viewport(0, 0, to.w, to.h); gl.useProgram(blurP.p); bind(0, from.tex);
+  gl.uniform1i(blurP.u.uT, 0); gl.uniform2f(blurP.u.uP, 1 / to.w, 1 / to.h); gl.uniform2f(blurP.u.uD, dx / to.w, dy / to.h);
+  gl.uniform1f(blurP.u.uCut, cut); gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+function draw(){
+  const v = view, dpr = Math.min(devicePixelRatio || 1, 2);
+  const W = Math.max(2, Math.round(innerWidth * dpr)), H = Math.max(2, Math.round(innerHeight * dpr));
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  const k = Math.min(1, Math.sqrt(v.pixels / (W * H))), w = Math.max(2, Math.round(W * k)), h = Math.max(2, Math.round(H * k));
+  size(main, w, h);
+  const q = n => [Math.max(2, Math.round(w / n)), Math.max(2, Math.round(h / n))];
+  size(g1, ...q(3)); size(g1b, ...q(3)); size(g2, ...q(9)); size(g2b, ...q(9));
+
+  gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, main.fbo); gl.viewport(0, 0, w, h);
+  const s = SCENES[v.scene]; common(sceneProgram(s), w, h); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (s.dust) {
+    common(dustP, w, h); gl.uniform1f(dustP.u.uAspect, w / h); gl.uniform1f(dustP.u.uPx, Math.min(w, h));
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArrays(gl.POINTS, 0, s.dust); gl.disable(gl.BLEND);
+  }
+  blur(main, g1b, 1, 0, .75); blur(g1b, g1, 0, 1, 0);
+  blur(g1, g2b, 1.3, 0, 0); blur(g2b, g2, 0, 1.3, 0); blur(g2, g2b, 2.2, 0, 0); blur(g2b, g2, 0, 2.2, 0);
+
+  bind(0, g2.tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(postP.p);
+  bind(0, main.tex); bind(2, g1.tex); bind(3, g2.tex); const u = postP.u;
+  gl.uniform1i(u.uT, 0); gl.uniform1i(u.uG1, 2); gl.uniform1i(u.uG2, 3); gl.uniform2f(u.uRes, W, H);
+  gl.uniform1f(u.uTime, v.time); gl.uniform1f(u.uBeat, audio.beat); gl.uniform1f(u.uWarp, v.warp * v.warp * (3 - 2 * v.warp) * (v.calm ? .4 : 1));
+  gl.uniform1f(u.uKal, v.kal); gl.uniform1f(u.uCalm, v.calm ? 1 : 0); gl.uniform4fv(u.uShock, v.shocks);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+/* Resolution follows the phone: drop when frames run late, climb back when there is headroom. */
+function tune(ms){
+  const v = view; if (ms > 250 || v.warp > 0) return;
+  v.avg += (ms - v.avg) * .06;
+  if (v.avg > 21) { v.slow += ms; v.fast = 0; } else if (v.avg < 17.6) { v.fast += ms; v.slow = 0; } else v.slow = v.fast = 0;
+  if (v.slow > 450) { v.ceiling = Math.max(120000, v.pixels * .95); v.pixels = Math.max(90000, v.pixels * .74); v.slow = 0; v.avg = 17; }
+  if (v.fast > 1800) { v.pixels = Math.min(v.ceiling, v.pixels * 1.18); v.fast = 0; }
+}
+
+let last = 0, running = true, precompiled = 0;
+function loop(now){
+  if (!running) return; requestAnimationFrame(loop);
+  const ms = Math.max(1, now - last); last = now; tune(ms);
+  step(Math.min(ms, 60) / 1000); draw();
+  if (audio.quiet > 7) { audio.quiet = -25; toast("I can't hear any music. Turn it up and play through the speaker, or raise Sensitivity.", 6000); }
+  hideSoon();
+}
+
+/* =============================== CONTROLS =============================== */
+let dragging = null, barUntil = 0;
+const bar = $('bar'), start = $('start');
+const showBar = (ms = 5000) => { bar.classList.remove('off'); barUntil = performance.now() + ms; };
+function hideSoon(){ if (!bar.classList.contains('off') && performance.now() > barUntil && !bar.contains(document.activeElement?.matches?.(':focus-visible') ? document.activeElement : null)) bar.classList.add('off'); }
+
+canvas.addEventListener('pointerdown', e => { dragging = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: e.timeStamp }; try { canvas.setPointerCapture(e.pointerId); } catch {} });
+canvas.addEventListener('pointermove', e => {
+  if (dragging?.id !== e.pointerId) return;
+  const s = 3.2 / Math.min(innerWidth, innerHeight), dx = e.clientX - dragging.x, dy = e.clientY - dragging.y, dt = Math.max(8, e.timeStamp - dragging.t) / 1000;
+  dragging.moved += Math.abs(dx) + Math.abs(dy); if (dragging.moved < 8) return;
+  view.look[0] -= dx * s; view.look[1] += dy * s; view.vel = [clamp(-dx * s / dt, -4, 4), clamp(dy * s / dt, -4, 4)];
+  dragging.x = e.clientX; dragging.y = e.clientY; dragging.t = e.timeStamp; view.idle = 0;
+});
+const release = e => {
+  if (dragging?.id !== e.pointerId) return; const tap = dragging.moved < 8; dragging = null; view.idle = 0;
+  if (!tap || e.type === 'pointercancel' || !audio.kind) return;
+  shock(); if (bar.classList.contains('off')) showBar(); else bar.classList.add('off');
+};
+canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
+bar.addEventListener('pointerdown', () => showBar(7000)); bar.addEventListener('input', () => showBar(7000));
+
+let wake;
+const keepAwake = async () => { try { wake = await navigator.wakeLock?.request('screen'); } catch {} };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && audio.kind) { keepAwake(); audio.ctx?.resume(); } });
+
+async function begin(fn, msg){
+  try { await fn(); } catch (e) {
+    const m = { insecure: 'The microphone only works on a secure (https) page. You can still choose song files or play the built-in track.',
+      noaudio: 'That tab was shared without sound. Turn on "Share tab audio" and try again.' }[e.message]
+      || (e.name === 'NotAllowedError' ? 'Access was blocked. Allow it in your browser\'s site settings, or choose song files instead.'
+      : e.name === 'NotFoundError' ? 'No microphone found. Choose song files instead.' : 'That didn\'t start. Try another option.');
+    toast(m, 7000); return;
+  }
+  start.classList.add('gone'); view.sceneAge = 0; keepAwake(); showBar(4500); toast(msg);
+}
+$('mic').onclick = () => begin(() => audio.mic(), 'Listening. Tap for controls, drag to look around.');
+$('tab').onclick = () => begin(() => audio.tab(), 'Tap for controls, drag to look around.');
+$('demo').onclick = () => begin(() => audio.demo(), 'Tap for controls, drag to look around.');
+$('pick').onclick = () => $('file').click();
+$('file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) begin(() => audio.files(f), 'Tap for controls, drag to look around.'); };
+$('tab').hidden = !navigator.mediaDevices?.getDisplayMedia || matchMedia('(pointer:coarse)').matches;
+
+const press = (id, on) => $(id).setAttribute('aria-pressed', on);
+$('prev').onclick = () => go(view.want - 1); $('next').onclick = () => go(view.want + 1);
+$('color').onclick = () => { view.paletteShift = (view.paletteShift + 1) % PALETTES.length; store.set('palette', view.paletteShift); };
+$('mirror').onclick = () => press('mirror', view.kalOn = !view.kalOn);
+$('auto').onclick = () => { press('auto', view.auto = !view.auto); view.sceneAge = 0; };
+$('calm').onclick = () => { press('calm', view.calm = !view.calm); store.set('calm', view.calm ? '1' : '0'); };
+$('full').onclick = async () => { try { document.fullscreenElement ? await document.exitFullscreen() : await document.documentElement.requestFullscreen(); } catch { toast('Full screen isn\'t available here.'); } };
+$('source').onclick = () => { start.classList.remove('gone'); bar.classList.add('off'); };
+$('sens').value = audio.sens; $('sens').oninput = e => { audio.sens = +e.target.value; store.set('sens', audio.sens); };
+press('calm', view.calm); $('name').textContent = SCENES[0].name;
+addEventListener('keydown', e => {
+  if (e.target.matches('button,input') && [' ', 'Enter', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  const k = { ArrowRight: 'next', ArrowLeft: 'prev', c: 'color', k: 'mirror', a: 'auto', f: 'full' }[e.key];
+  if (k) { $(k).click(); showBar(2500); }
+});
+
+// Compile the remaining scenes one at a time, so the first picture appears right away.
+sceneProgram(SCENES[0]);
+const warmUp = () => { if (++precompiled < SCENES.length) { sceneProgram(SCENES[precompiled]); setTimeout(warmUp, 250); } };
+setTimeout(warmUp, 600);
+window.viz = { audio, view, step, draw, go, shock, SCENES, sceneProgram, pause(){ running = false; } };
+requestAnimationFrame(t => { last = t; loop(t); });
+}
+</script>
+</body>
+</html>

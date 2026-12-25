@@ -673,7 +673,7 @@ class Engine {
   constructor(gate = -80){
     this.gate = gate; this.N = 64;
     this.db = new Float32Array(64).fill(-140); this.ref = new Float32Array(64).fill(-140); this.v = new Float32Array(64);
-    this.past = []; this.t = -1; this.age = 0;
+    this.past = []; this.t = -1; this.age = 0; this.fit = .5;
     this.on = { kick: this.detector(1, 13, 2.2, .14), snare: this.detector(36, 55, 1.7, .13, .6), hat: this.detector(56, 64, 1.7, .07) };
     this.loud = -140; this.loudRef = -140;
     this.low = { fast: 0, slow: 0, ref: 0, quiet: 0, run: 0, groove: false, hist: [] };
@@ -718,10 +718,12 @@ class Engine {
       }
       o /= d.b - d.a; d.o = o;
       d.peak = Math.max(d.peak * Math.exp(-dt / (learning ? .5 : 5)), o, 1.2);
-      const bar = Math.max(name === 'kick' ? 2.6 : 1.3, d.mean + d.k * d.dev, d.peak * .43);
-      const steady = this.age > 1.5 && d.peak < d.mean * 4;          // rain, applause, hiss: always jumping, never a beat
+      const T = this.tempo, off = T.sure > .6 ? Math.abs(((t - .02 - T.next) / T.period * 2) % 1) : .5, beat = Math.min(off, 1 - off) * T.period / 2 < .035, onGrid = beat && this.fit > .62;   // near a beat or half beat, on a grid that recent kicks agree with
+      const bar = Math.max(name === 'kick' ? 2.6 : 1.3, d.mean + d.k * d.dev * (onGrid ? .7 : 1), d.peak * (onGrid ? .38 : .48));
+      // Rain, applause and hiss jump all the time but keep no tempo. Dense guitars do, so they get the benefit of the doubt.
+      const sure = this.tempo.sure > .6, steady = this.age > 1.5 && d.peak < d.mean * (sure ? 2.3 : 4);
       if (d.armed && !(steady && name === 'kick') && o > bar && wide >= (d.b - d.a) * d.wide && near >= (d.b - d.a) * d.wide && t - d.last > d.gap && this.age > .15 && !silent) {
-        d.armed = false; d.last = t; out.events.push({ type: name, t: t - .012, power: Math.min(1, .25 + .75 * o / d.peak) });
+        d.armed = false; d.last = t; if (name === 'kick') this.fit += (beat - this.fit) * .15; out.events.push({ type: name, t: t - .012, power: Math.min(1, .25 + .75 * o / d.peak) });
       } else if (!d.armed && o < bar * .55) d.armed = true;
       d.mean = ease(d.mean, o, 1.2); d.dev = ease(d.dev, Math.abs(o - d.mean), 1.2);
     }
@@ -740,15 +742,15 @@ class Engine {
     const L = this.low, H = L.hist, ease = (a, x, tau) => a + (x - a) * (1 - Math.exp(-dt / tau)), dB = p => 10 * Math.log10(p + 1e-14);
     const p = 10 ** (low / 10); L.fast = ease(L.fast, p, .045); L.slow = ease(L.slow, p, .5);
     H.push({ t, p, all: 10 ** (loud / 10), h: 10 ** (high / 10) }); while (t - H[0].t > 2.6) H.shift();
-    let b = 0, a = 0, c = 0, n = 0, top = 0; for (const h of H) if (t - h.t > .16) { b += h.p; a += h.all; c += h.h; n++; } else top = Math.max(top, h.h);
+    let b = 0, a = 0, c = 0, n = 0, top = 0; const crest = (k, from) => { const s = H.filter(h => t - h.t > from).map(h => h[k]).sort((x, y) => x - y); return dB(s[s.length * .9 | 0] || 0); }; for (const h of H) if (t - h.t > .16) { b += h.p; a += h.all; c += h.h; n++; } else top = Math.max(top, h.h);
     const before = dB(b / (n || 1)), allBefore = dB(a / (n || 1)), now = dB(L.fast), slow = dB(L.slow);
     if (this.hold > 0) { L.ref = slow; L.quiet = 0; }
     if (this.age < 1.5 && !silent) L.ref = Math.max(L.ref || -140, slow);
     const missing = !silent && slow < L.ref - 7, recentKick = t - this.on.kick.last < .16;
 
     if (this.age > 3 && !this.hold && n > 40 && recentKick && t - this.lastDrop > 7 && now > before + 7.5 && loud > allBefore + 1) {
-      const returning = L.groove && L.quiet > 1.6 && now > L.ref - 5, arriving = now > L.ref + 8 && loud > allBefore + 4 && now > loud - 5 && (now - L.ref - 8) / 12 + (dB(top) - dB(c / n)) / 4 > 1;
-      if (returning || arriving) {
+      const returning = L.groove && L.quiet > 2 && now > L.ref - 1.5, arriving = now > L.ref + 8 && loud > allBefore + 4 && now > loud - 5 && (now - L.ref - 8) / 12 + (dB(top) - dB(c / n)) / 4 > 1;
+      if ((returning || arriving) && now > crest('p', .16) + 4 && loud > crest('all', .16) + 1) {   // louder than the loudest recent moments, not just the average
         out.events.push({ type: 'drop', t: this.on.kick.last - .012, power: Math.min(1, .5 + .3 * Math.min(1, L.quiet / 7) + .4 * this.tension) });
         this.lastDrop = t; this.tension = 0; L.quiet = 0; L.ref = Math.max(L.ref, now - 4);
       }
@@ -821,18 +823,46 @@ const Bands = (() => {
   };
 })();
 
+/* Learns drum patterns. A coming hit is forecast from what happened one, two, four and eight beats earlier.
+   Each combination of those keeps its own score, and is only acted on while it has been coming true. */
+class Pattern {
+  constructor(){ this.hits = []; this.guess = []; this.score = Array.from({ length: 16 }, (_, b) => [0, .3, .3, .5, .35, .55, .55, .7, .3, .5, .5, .7, .6, .7, .7, .85][b]); }
+  heard(t, power){
+    this.hits.push({ t, power }); if (this.hits.length > 64) this.hits.shift();
+    for (const g of this.guess) if (!g.judged && Math.abs(t - g.t) < .05) this.judge(g, 1);
+  }
+  judge(g, right){ g.judged = true; g.right = !!right; this.score[g.kind] += (right - this.score[g.kind]) * .12; }
+  look(now, lead, T, silent){
+    for (const g of this.guess) if (!g.judged && now > g.t + .13) this.judge(g, 0);
+    while (this.guess.length && now > this.guess[0].t + 1) this.guess.shift();
+    if (silent || T.sure < .45 || !T.period || lead < .005) return 0;
+    let fire = 0; const H = this.hits, find = t => { for (let i = H.length - 1; i >= 0 && H[i].t > t - .05; i--) if (H[i].t < t + .045) return H[i]; };
+    for (const beats of [4, 2, 1]) {
+      const L = T.period * beats;
+      for (let i = H.length - 1; i >= 0 && H[i].t > now - L - .1; i--) {
+        const near = H[i].t + L; if (near < now || near > now + lead + .03 || this.guess.some(g => Math.abs(g.t - near) < .09)) continue;
+        let kind = 0, sum = 0, n = 0, power = 0; [1, 2, 4, 8].forEach((b, k) => { const h = find(near - T.period * b); if (h) { kind |= 1 << k; const w = b === 4 ? 2 : 1; sum += w * (h.t + T.period * b); n += w; power += w * h.power; } });
+        if (n) this.guess.push({ t: sum / n, kind, power: power / n });
+      }
+    }
+    for (const g of this.guess) if (!g.fired && !g.judged && now + lead >= g.t && this.score[g.kind] > .68) { g.fired = true; fire = Math.max(fire, g.power * .95); }
+    return fire;
+  }
+  shown(t){ return this.guess.some(g => g.fired && Math.abs(g.t - t) < .09); }
+}
+
 /* Shows the engine's findings at the moment the listener hears them.
    delay > 0: the app hears the music before the ear does (Bluetooth), so everything waits its turn.
    delay < 0: the app is behind the ear, so steady beats are fired from the tempo instead of the sound. */
 class Stage {
   constructor(gate){
     this.engine = new Engine(gate); this.frames = []; this.queue = []; this.kicks = []; this.onsets = [];
-    this.now = 0; this.guessed = -9; this.lastGlow = -9; this.lastKick = -9;
+    this.now = 0; this.plan = { kick: new Pattern(), snare: new Pattern() }; this.lastGlow = -9; this.lastKick = -9;
     Object.assign(this, { spec: new Float32Array(64), bass: 0, mid: 0, treb: 0, level: 0, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, hits: {}, silent: true });
   }
   hear(t, db){
     const f = this.engine.push(t, db); this.frames.push(f); if (this.frames.length > 200) this.frames.shift();
-    for (const e of f.events) { this.queue.push(e); if (e.type === 'kick') { this.kicks.push(e.t); if (this.kicks.length > 24) this.kicks.shift(); } if (e.type !== 'hat') { this.onsets.push({ t: e.t, power: e.power * (e.type === 'kick' ? 1 : .5) }); if (this.onsets.length > 80) this.onsets.shift(); } }
+    for (const e of f.events) { this.queue.push(e); this.plan[e.type]?.heard(e.t, e.power); if (e.type !== 'hat') { this.onsets.push({ t: e.t, power: e.power * (e.type === 'kick' ? 1 : .5) }); if (this.onsets.length > 80) this.onsets.shift(); } }
   }
   strike(name, power){
     this.hits[name] = Math.max(this.hits[name] || 0, power); this[name] = Math.max(this[name], power);
@@ -848,16 +878,15 @@ class Stage {
     for (let i = 0; i < 64; i++) S[i] = Math.max(peak ? peak[i] : 0, S[i] * Math.exp(-dt * (peak ? 11 : 3)));
     if (last) { this.bass = ease(this.bass, last.bass, last.bass > this.bass ? .012 : .07); this.mid = ease(this.mid, last.mid, .04); this.treb = ease(this.treb, last.treb, .03); this.level = ease(this.level, last.level, .15); this.tension = last.tension; this.silent = last.silent; }
 
-    if (delay < -.01) {                                                   // running late: lead with the tempo
-      const T = this.engine.tempo, lead = Math.min(.14, -delay);
-      if (T.sure > .55 && !this.silent && now + lead >= T.next && T.next - this.guessed > T.period * .6) {
-        const hit = [1, 2, 3, 4].filter(k => this.kicks.some(x => Math.abs(x + .02 - (T.next - k * T.period)) < .06)).length;
-        this.guessed = T.next; if (hit > 2 && now - this.lastKick > .2) { this.strike('kick', .85); this.lastKick = now; this.led = T.next; }
-      }
+    const T = this.engine.tempo, lead = Math.min(.14, Math.max(0, -delay));
+    for (const name of ['kick', 'snare']) {                              // running late: lead with the pattern
+      const P = this.plan[name], power = P.look(now, lead, T, this.silent); if (!power) continue;
+      this.strike(name, power); if (name === 'kick') this.lastKick = now;
     }
     while (this.queue.length && this.queue[0].t <= at) {
       const e = this.queue.shift(); if (at - e.t > .25) continue;
-      if (e.type === 'kick') { if (this.led && Math.abs(e.t - this.led) < .1) { this.led = 0; continue; } this.lastKick = now; }
+      if (this.plan[e.type]?.shown(e.t)) continue;                       // already on screen, right on time
+      if (e.type === 'kick') this.lastKick = now;
       this.strike(e.type, e.power); if (e.type === 'drop') { this.rush = 1; this.strike('kick', 1); this.lastGlow = now + .7; }   // the drop is its own flash
     }
   }

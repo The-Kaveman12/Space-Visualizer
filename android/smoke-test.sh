@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the APK on an emulator, starts direct listening and fails on any crash or page error.
 set -euo pipefail
+trap 'echo "::error::Stopped at line $LINENO: $BASH_COMMAND"; adb devices; free -m | head -2; tail -5 smoke/emulator.txt; timeout 20 adb logcat -d -s SpaceVisualizer:V AndroidRuntime:E lowmemorykiller:I DEBUG:V | cut -c1-240 | tail -40' ERR
 APK=$1; PKG=io.github.thekaveman12.spacevisualizer; IMG='system-images;android-34;google_apis;x86_64'
 BIN="$ANDROID_HOME/cmdline-tools/latest/bin"; export PATH="$BIN:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p smoke "$ANDROID_AVD_HOME"

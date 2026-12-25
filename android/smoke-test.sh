@@ -22,7 +22,8 @@ app_log() { adb logcat -d -s SpaceVisualizer:V AndroidRuntime:E chromium:I; }
 wait_for() { for _ in $(seq "$2"); do app_log | grep -q "$1" && return 0; sleep 3; done; return 1; }
 
 wait_for "page ready" 30 || echo "The page did not finish loading"
-sleep 30
+wait_for "note: ready" 60 || echo "The graphics were not ready in time"
+sleep 20
 adb exec-out screencap -p > smoke/1-start.png
 # Software rendering is slow, so give each tap on "Listen to my music" time to land.
 # The button sits a fixed distance above the bottom edge (193 css px + 4% of the height).
@@ -45,9 +46,9 @@ adb exec-out screencap -p > smoke/2-listening.png
 adb logcat -d > smoke/logcat.txt
 # Backup listening: allow the capture prompt in advance, restart, and tap its button (lower left of the main one).
 adb shell appops set $PKG PROJECT_MEDIA allow
-adb shell am force-stop $PKG; READY=$(app_log | grep -c "page ready" || true)
+adb shell am force-stop $PKG; READY=$(app_log | grep -c "note: ready" || true)
 adb shell am start -W -n $PKG/.MainActivity
-for _ in $(seq 30); do [ "$(app_log | grep -c "page ready" || true)" -gt "$READY" ] && break; sleep 3; done
+for _ in $(seq 60); do [ "$(app_log | grep -c "note: ready" || true)" -gt "$READY" ] && break; sleep 3; done
 sleep 30
 for _ in 1 2 3 4; do adb shell input tap 270 $((Y + 160)); wait_for "playback capture" 7 && break; done
 adb shell "timeout 12 stagefright -a -o '$SONG'" > /dev/null 2>&1 || true

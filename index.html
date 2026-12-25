@@ -925,6 +925,17 @@ function matchTaps(taps, onsets, guess){
 </script>
 
 <script>
+// Show the start screen first, then set up the graphics behind it. A button tapped too early is remembered.
+{
+  const at = id => document.getElementById(id);
+  if (window.SpaceAudio) { document.body.classList.add('app'); at('direct').hidden = at('capture').hidden = false; at('mic').classList.remove('main'); at('mic').textContent = 'Use the microphone'; at('pick').textContent = 'Song files'; at('demo').textContent = 'Built-in track'; }
+  window.early = e => { const b = e.target.closest('button'); if (b) { window.early.id = b.id; b.style.opacity = .6; } };
+  at('start').addEventListener('click', window.early);
+  const go = () => { const s = document.createElement('script'); s.textContent = at('main').textContent; document.body.append(s); };
+  addEventListener('load', () => requestAnimationFrame(() => setTimeout(go, 30)));
+}
+</script>
+<script type="x-main" id="main">
 'use strict';
 {
 const $ = id => document.getElementById(id);
@@ -1548,7 +1559,10 @@ function warmUp(){
 }
 setTimeout(warmUp, 1500);
 window.viz = { audio, view, step, draw, go, shock, SCENES, pace, tune, refresh, beatMs, sceneProgram, arrive, caption, pause(){ running = false; } };
-requestAnimationFrame(t => { last = t; loop(t); });
+requestAnimationFrame(t => {
+  last = t; loop(t); start.removeEventListener('click', window.early); if (phone) console.warn('ready');
+  const id = window.early.id; if (id) { $(id).style.opacity = ''; $(id).click(); }
+});
 }
 </script>
 </body>

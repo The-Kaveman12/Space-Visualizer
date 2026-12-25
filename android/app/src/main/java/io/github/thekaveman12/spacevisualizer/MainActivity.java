@@ -78,6 +78,20 @@ public final class MainActivity extends Activity {
     private final class Bridge {
         @JavascriptInterface public String frames() { return AudioTap.frames(); }
         @JavascriptInterface public String route() { return output.json(); }
+        @JavascriptInterface public String about() {
+            AudioManager audio = getSystemService(AudioManager.class);
+            String heat = "";
+            if (Build.VERSION.SDK_INT >= 29) {
+                int h = getSystemService(android.os.PowerManager.class).getCurrentThermalStatus();
+                heat = h <= 0 ? "cool" : h == 1 ? "slightly warm" : h == 2 ? "warm, slowing down" : "hot, slowing down";
+            }
+            try {
+                return new org.json.JSONObject().put("phone", Build.MANUFACTURER + " " + Build.MODEL).put("android", Build.VERSION.RELEASE)
+                    .put("app", getPackageManager().getPackageInfo(getPackageName(), 0).versionName)
+                    .put("volume", audio.getStreamVolume(AudioManager.STREAM_MUSIC) + " of " + audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+                    .put("hz", Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())).put("heat", heat).put("sound", AudioTap.state()).toString();
+            } catch (org.json.JSONException | PackageManager.NameNotFoundException e) { return "{}"; }
+        }
         @JavascriptInterface public boolean playing() { return getSystemService(AudioManager.class).isMusicActive(); }
         @JavascriptInterface public void stop() { runOnUiThread(MainActivity.this::stopListening); }
         @JavascriptInterface public void start(String how) {

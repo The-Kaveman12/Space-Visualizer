@@ -19,15 +19,16 @@ final class AudioTap {
     private static final class Frame {
         final long at;
         final String bands;
-        Frame(long at, String bands) { this.at = at; this.bands = bands; }
+        final boolean boosted;
+        Frame(long at, String bands, boolean boosted) { this.at = at; this.bands = bands; this.boosted = boosted; }
     }
 
-    /** Everything heard since the last call: for each slice, its age in ms (+1), then its 64 bands. */
+    /** Everything heard since the last call: for each slice, its age in ms (+1, and +8192 if boosted), then its 64 bands. */
     static String frames() {
         synchronized (queue) {
             StringBuilder out = new StringBuilder(queue.size() * 65);
             long now = System.nanoTime();
-            for (Frame f : queue) out.append((char) Math.max(1, Math.min(5000, (now - f.at) / 1000000 + 1))).append(f.bands);
+            for (Frame f : queue) out.append((char) (Math.max(1, Math.min(5000, (now - f.at) / 1000000 + 1)) + (f.boosted ? 8192 : 0))).append(f.bands);
             queue.clear();
             return out.toString();
         }
@@ -71,6 +72,12 @@ final class AudioTap {
         return true;
     }
 
+    /** For the page's check screen. */
+    static synchronized String state() {
+        Worker w = worker;
+        return w == null ? "off" : (w instanceof DirectWorker ? "direct" : "backup") + (w.boosted ? ", boosted" : "") + ", " + Math.round(w.peakDb) + " dB";
+    }
+
     static synchronized void stop() {
         if (worker != null) worker.finish();
         worker = null;
@@ -86,6 +93,8 @@ final class AudioTap {
         final float[] samples = new float[Spectrum.SIZE];
         volatile boolean running = true;
         private boolean heard;
+        volatile boolean boosted;
+        volatile float peakDb = -96;
 
         Worker() { super("audio-tap"); }
         abstract boolean step() throws InterruptedException;
@@ -102,7 +111,7 @@ final class AudioTap {
         }
         void publish(int n, float rate, boolean sound, long at) {
             if (sound && !heard) { heard = true; Log.i(TAG, "hearing audio"); }
-            Frame f = new Frame(at, sound ? spectrum.bands(samples, n, rate) : SILENCE);
+            Frame f = new Frame(at, sound ? spectrum.bands(samples, n, rate) : SILENCE, boosted);
             synchronized (queue) {
                 if (!running) return;
                 queue.add(f);
@@ -124,8 +133,8 @@ final class AudioTap {
         DirectWorker(Visualizer v, int size) { this.v = v; wave = new byte[size]; rate = v.getSamplingRate() / 1000f; }
 
         private final Visualizer.MeasurementPeakRms level = new Visualizer.MeasurementPeakRms();
-        private boolean boosted;
         private int loudest = 127, ticks;
+        private double top = -3000; // loudest recent level, in hundredths of a dB
 
         @Override boolean step() throws InterruptedException {
             long at = System.nanoTime();
@@ -133,8 +142,13 @@ final class AudioTap {
                 int peak = 0;
                 for (byte b : wave) peak = Math.max(peak, Math.abs((b & 255) - 128));
                 float gain = 1 / 128f;
-                if (boosted && peak > 0 && v.getMeasurementPeakRms(level) == Visualizer.SUCCESS)
-                    gain = (float) Math.pow(10, Math.max(-9600, level.mPeak) / 2000.0) / peak; // put the real loudness back
+                if (v.getMeasurementPeakRms(level) == Visualizer.SUCCESS) peakDb = Math.max(-96, level.mPeak / 100f);
+                if (boosted && peak > 0) {
+                    // Put the ups and downs back, measured against the loudest recent moment instead of the volume
+                    // setting, so the beat reads the same however low the phone is turned.
+                    top = Math.max(level.mPeak, Math.max(-5600, top - .4));
+                    gain = (float) Math.pow(10, Math.max(-9600, level.mPeak - top) / 2000.0) / peak;
+                }
                 for (int i = 0; i < wave.length; i++) samples[i] = ((wave[i] & 255) - 128) * gain;
                 publish(wave.length, rate, peak > (boosted ? 1 : 0), at);
                 adapt(peak);
@@ -154,6 +168,7 @@ final class AudioTap {
         }
         private void setBoost(boolean on) {
             boosted = on;
+            top = level.mPeak;
             v.setScalingMode(on ? Visualizer.SCALING_MODE_NORMALIZED : Visualizer.SCALING_MODE_AS_PLAYED);
             Log.i(TAG, "quiet boost " + on);
         }
@@ -184,6 +199,7 @@ final class AudioTap {
             for (int i = 0; i < n; i++) recent[WINDOW - n + i] = chunk[i] / 32768f;
             float peak = 0;
             for (float x : recent) peak = Math.max(peak, Math.abs(x));
+            peakDb = (float) Math.max(-96, 20 * Math.log10(peak + 1e-6));
             System.arraycopy(recent, 0, samples, 0, WINDOW);
             publish(WINDOW, record.getSampleRate(), peak > .0002f, at);
             return true;

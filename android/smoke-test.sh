@@ -42,6 +42,15 @@ echo "Playing: $SONG"
 adb shell "timeout 12 stagefright -a -o '$SONG'" 2>&1 | tail -5 || true
 adb exec-out screencap -p > smoke/2-listening.png
 adb logcat -d > smoke/logcat.txt
+# Backup listening: allow the capture prompt in advance, restart, and tap its button (lower left of the main one).
+adb shell appops set $PKG PROJECT_MEDIA allow
+adb shell am force-stop $PKG; READY=$(app_log | grep -c "page ready" || true)
+adb shell am start -W -n $PKG/.MainActivity
+for _ in $(seq 30); do [ "$(app_log | grep -c "page ready" || true)" -gt "$READY" ] && break; sleep 3; done
+sleep 30
+for _ in 1 2 3 4; do adb shell input tap 270 $((Y + 160)); wait_for "playback capture" 7 && break; done
+adb shell "timeout 12 stagefright -a -o '$SONG'" > /dev/null 2>&1 || true
+adb logcat -d > smoke/logcat.txt
 echo "--- app log"; app_log | cut -c1-300 | tail -60
 app_log | grep -q "output delay" || echo "::warning::Output delay was not measured"
 echo "--- front window"; adb shell dumpsys window | grep -E 'mCurrentFocus|cur=' | head -5 || true
@@ -49,4 +58,5 @@ echo "--- front window"; adb shell dumpsys window | grep -E 'mCurrentFocus|cur='
 adb shell pidof $PKG > /dev/null || { echo "::error::The app is not running"; exit 1; }
 if app_log | grep -E "FATAL EXCEPTION|SpaceVisualizer: page:|page missing"; then echo "::error::The app reported an error"; exit 1; fi
 app_log | grep -q "direct listening started" || { echo "::error::Direct listening did not start"; exit 1; }
+if app_log | grep -q "playback capture started"; then echo "Backup listening started."; else echo "::warning::Backup listening did not start"; fi
 if app_log | grep -q "hearing audio"; then echo "Heard another program's sound."; else echo "::warning::No outside sound was heard on the emulator"; fi

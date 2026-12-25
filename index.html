@@ -44,6 +44,15 @@ h1{font-size:clamp(38px,11vw,56px);line-height:1;font-weight:700;letter-spacing:
 .tog{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px auto 10px}
 .tog button{background:#ffffff1a;font-size:14px;font-weight:600;padding:0 4px}
 .tog button[aria-pressed=true]{background:var(--ink);color:#111}
+#checkup{width:100%;color:var(--dim);font-size:14px}#bar.guided .nav,#bar.guided .tog,#bar.guided #sensrow,#bar.guided #checkup{display:none}
+#bar.guided{background:linear-gradient(#0000,#000d 22%)}#guide h2{font-size:24px;line-height:1.15;margin:0 0 6px}#guide p{margin:0 0 12px;color:var(--dim)}
+#synclater{width:100%;color:var(--dim)}
+#check{position:fixed;inset:0;overflow-y:auto;background:#0b0808f2;padding:max(18px,3vh) 16px 20px}#check>div{max-width:520px;margin-inline:auto}
+#check h2{margin:0;font-size:24px}#check p{margin:4px 0 10px;color:var(--hot);font-size:15px;min-height:44px}
+#beatline{position:static;width:100%;height:75px;touch-action:auto;background:#ffffff0d;border-radius:10px}
+#check table{width:100%;border-collapse:collapse;font-size:13.5px;line-height:1.3;margin-top:10px}#check td{padding:4px 0;vertical-align:top;border-top:1px solid #ffffff1a}
+#checkinfo td:first-child{color:var(--dim);width:32%;padding-right:10px}#checkscenes td+td{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.two button{background:#ffffff1c;font-weight:600}
 #syncbox{padding:4px 0 2px}#syncbox small{display:block;color:var(--dim);font-size:13px;min-height:19px}
 #tapbeat{width:100%;min-height:72px;font-weight:700;background:rgba(255,178,122,calc(.16 + .8*var(--k,0)));touch-action:none;user-select:none;-webkit-user-select:none}
 output{min-width:62px;text-align:end;font-variant-numeric:tabular-nums;color:var(--ink)}
@@ -91,12 +100,23 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
     <button id="source">Change music</button>
   </div>
   <div id="syncbox" hidden>
+    <div id="guide" hidden><h2>Sync your headphones</h2><p id="guidetext"></p></div>
     <button id="tapbeat">Tap here on each beat you hear</button>
     <label for="offset">Timing <input id="offset" type="range" min="-200" max="600" step="5"> <output id="offsetval"></output></label>
     <small id="syncinfo"></small>
+    <button id="synclater" hidden>Not now</button>
   </div>
-  <div><label for="sens">Sensitivity <input id="sens" type="range" min="-18" max="18" value="0" step="1"></label></div>
+  <div id="sensrow"><label for="sens">Sensitivity <input id="sens" type="range" min="-18" max="18" value="0" step="1"></label></div>
+  <button id="checkup">Check my phone</button>
 </section>
+<section id="check" hidden aria-label="Check my phone"><div>
+  <h2>Check my phone</h2>
+  <p id="checksay"></p>
+  <canvas id="beatline" height="150" aria-label="The last eight seconds: bass level, with a mark for each beat shown"></canvas>
+  <table id="checkinfo"></table>
+  <table id="checkscenes"></table>
+  <div class="two"><button id="checkcopy">Copy as text</button><button id="checkclose">Close</button></div>
+</div></section>
 <div id="scale" aria-hidden="true"></div>
 <div id="toast" role="status"></div>
 <input id="file" type="file" accept="audio/*" multiple hidden>
@@ -925,7 +945,7 @@ const audio = {
   ctx: null, analyser: null, stop: null, kind: null, sens: +(store.get('sens') ?? 0),
   stage: new Stage(-84), clock: () => performance.now() / 1000, quiet: 0, late: 0,
   route: { id: 'here', name: 'This device', latency: 0, bluetooth: false, volume: -1 }, routeAt: 0,
-  spec: new Float32Array(BANDS), bass: 0, mid: 0, treb: 0, level: 0, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, hits: {},
+  boosted: false, spec: new Float32Array(BANDS), bass: 0, mid: 0, treb: 0, level: 0, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, hits: {},
 
   async open(){
     if (!this.ctx) {
@@ -977,8 +997,8 @@ const audio = {
   /* New sound since the last call, each piece stamped with the time it was captured. */
   pull(now){
     if (this.fromApp()) {
-      const s = phone.frames(), out = [];                   // 65 characters a frame: age in ms, then 64 bands
-      for (let k = 0; k + 65 <= s.length; k += 65) { const db = new Float32Array(64); for (let i = 0; i < 64; i++) db[i] = (s.charCodeAt(k + 1 + i) - 1) / 2 - 140; out.push({ t: now - (s.charCodeAt(k) - 1) / 1000, db }); }
+      const s = phone.frames(), out = [];                   // 65 characters a frame: age in ms (and whether it was boosted), then 64 bands
+      for (let k = 0; k + 65 <= s.length; k += 65) { const db = new Float32Array(64); for (let i = 0; i < 64; i++) db[i] = (s.charCodeAt(k + 1 + i) - 1) / 2 - 140; const c = s.charCodeAt(k), boosted = c >= 8192; if (boosted !== this.boosted) { this.boosted = boosted; this.stage.engine.relearn(); } out.push({ t: now - (c - (boosted ? 8192 : 0) - 1) / 1000, db }); }
       return out;
     }
     if (this.ctx.state !== 'running') return [];
@@ -1350,7 +1370,7 @@ function loop(now){
   step(Math.min(Math.max(1, Math.round(ms / slot)) * slot, 100) / 1000);            // whole refreshes only, so motion never jitters
   const q = clockIn(); draw(); if (q) gl.endQuery(pace.timer.TIME_ELAPSED_EXT);
   if (audio.quiet > 7) { audio.quiet = -25; toast(quietHelp(), 7000); }
-  syncPanel(); caption(); hideSoon();
+  syncPanel(); maybeGuide(); checkup(ms); caption(); hideSoon();
 }
 
 function quietHelp(){
@@ -1380,7 +1400,7 @@ const release = e => {
   shock(); if (bar.classList.contains('off')) showBar(); else bar.classList.add('off');
 };
 canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
-bar.addEventListener('pointerdown', () => showBar(7000)); bar.addEventListener('input', () => showBar(7000));
+for (const e of ['pointerdown', 'input']) bar.addEventListener(e, () => showBar(guided ? 1e9 : 7000));
 
 let wake;
 const keepAwake = async () => { try { wake = await navigator.wakeLock?.request('screen'); } catch {} };
@@ -1427,28 +1447,85 @@ $('mirror').onclick = () => press('mirror', view.kalOn = !view.kalOn);
 $('auto').onclick = () => { press('auto', view.auto = !view.auto); view.sceneAge = 0; };
 $('calm').onclick = () => { press('calm', view.calm = !view.calm); store.set('calm', view.calm ? '1' : '0'); };
 $('full').onclick = async () => { try { document.fullscreenElement ? await document.exitFullscreen() : await document.documentElement.requestFullscreen(); } catch { toast('Full screen isn\'t available here.'); } };
+/* Check my phone: visits every scene for a few seconds and puts what it measured on one screen. */
+const probe = { on: false, i: 0, t: 0, rows: [], line: [], back: null, drawn: 0, frames: 0 };
+function openCheck(){
+  const P = probe; Object.assign(P, { on: true, i: 0, t: 0, n: 0, late: 0, rows: SCENES.map(() => null), back: [view.want, view.auto], line: [] });
+  view.auto = false; $('check').hidden = false; bar.classList.add('off'); jump(0);
+}
+function jump(i){ view.want = i; arrive(); view.warp = view.warpDir = 0; view.sceneAge = 0; $('name').textContent = SCENES[i].name; }
+function closeCheck(){ const P = probe; P.on = false; $('check').hidden = true; [, view.auto] = P.back; jump(P.back[0]); }
+function checkup(ms){
+  const P = probe, a = audio, E = a.stage.engine, now = a.clock(); if (!P.on) return;
+  P.t += ms; if (P.i < SCENES.length && P.t > 2500) { P.n++; P.sum = (P.sum || 0) + ms; if (ms > beatMs() * 1.45) P.late++; }
+  if (P.i < SCENES.length && P.t > 6500) {
+    P.rows[P.i] = { fps: Math.round(1000 * P.n / P.sum), late: Math.round(100 * P.late / P.n), px: Math.round(Math.sqrt(view.pixels / (innerWidth * innerHeight * Math.min(devicePixelRatio, 2) ** 2)) * 100), gpu: pace.gpu };
+    P.i++; P.t = P.n = P.late = P.sum = 0; if (P.i < SCENES.length) jump(P.i); else jump(P.back[0]);
+  }
+  P.line.push({ t: now, bass: a.bass, kick: a.hits.kick, snare: a.hits.snare, drop: a.hits.drop }); while (P.line.length && now - P.line[0].t > 8) P.line.shift();
+  if (performance.now() - P.drawn < 250) return; P.drawn = performance.now();
+  const c = $('beatline'), g = c.getContext('2d'), W = c.width = c.clientWidth * 2, H = c.height; g.clearRect(0, 0, W, H);
+  g.fillStyle = '#ffb27a66'; for (const p of P.line) { const x = W * (1 - (now - p.t) / 8); g.fillRect(x, H * (1 - p.bass * .8), W / 300, H * p.bass * .8); }
+  for (const p of P.line) { const x = W * (1 - (now - p.t) / 8); if (p.snare) { g.fillStyle = '#6fd3ff'; g.fillRect(x - 2, 0, 4, H * .22); } if (p.kick) { g.fillStyle = '#fff'; g.fillRect(x - 2, H * (1 - .55 * p.kick), 4, H); } if (p.drop) { g.fillStyle = '#ff4a3d'; g.fillRect(x - 5, 0, 10, H); } }
+  let about = {}; try { about = JSON.parse(phone?.about?.() || '{}'); } catch {}
+  const T = E.tempo, ms1 = x => Math.round(x * 1000) + ' ms', beats = P.line.filter(p => p.kick).length, synced = store.get(a.syncKey());
+  const how = { direct: 'Direct', capture: 'Backup listening', mic: 'Microphone', file: 'Song file', demo: 'Built-in track', tab: 'Shared tab' }[a.kind] || 'Not started';
+  const info = [['Phone', about.phone ? `${about.phone}, Android ${about.android}, app ${about.app}` : navigator.userAgent.replace(/.*\((.*?)\).*/, '$1').slice(0, 60)],
+    ['Screen', `${about.hz || pace.hz} Hz, ${Math.round(innerWidth * devicePixelRatio)} × ${Math.round(innerHeight * devicePixelRatio)}${about.heat ? ', ' + about.heat : ''}`],
+    ['Listening', `${how}${about.sound && a.fromApp() ? ` ${about.sound.replace(/^(direct|backup)/, '')}` : ''}${about.volume ? ', volume ' + about.volume : ''}`],
+    ['Hearing', a.level > .03 ? `Yes, level ${Math.round(a.level * 100)}%` : 'Nothing right now'],
+    ['Plays through', `${a.route.name}, reports ${phone ? a.route.latency : Math.round(a.known() * 1000)} ms`], ['Sync', synced === null ? (a.route.bluetooth ? 'Not set. Tap Sync to line it up' : 'Not adjusted') : `Adjusted by ${synced} ms`],
+    ['Beats', `${beats} in 8 s, ${T.sure > .5 ? Math.round(60 / T.period) + ' BPM' : 'no steady tempo'}`]];
+  P.info = info; fill($('checkinfo'), info);
+  const heads = [['Scene', 'Frames/s', 'Late', 'Detail, draw time']], rows = SCENES.map((s, i) => { const r = P.rows[i]; return r ? [s.name, r.fps, r.late + '%', Math.min(100, r.px) + '%' + (r.gpu ? `, ${r.gpu.toFixed(1)} ms` : '')] : [s.name, i === P.i ? 'testing' : '', '', '']; });
+  P.table = heads.concat(rows); fill($('checkscenes'), P.table);
+  const slow = SCENES.filter((s, i) => P.rows[i] && (P.rows[i].late > 8 || P.rows[i].fps < 28)), soft = SCENES.filter((s, i) => P.rows[i] && P.rows[i].px < 45);
+  $('checksay').textContent = P.i < SCENES.length ? `Testing scene ${P.i + 1} of ${SCENES.length}. Keep your music playing, this takes about 45 seconds.`
+    : !a.kind ? 'Pictures tested. Start your music and run this again to check the sound too.'
+    : a.level < .03 ? "Done, but I can't hear any music. Try another way of listening." : slow.length ? `Done. Not smooth: ${slow.map(s => s.name).join(', ')}.` : soft.length ? `Done. Smooth, but soft: ${soft.map(s => s.name).join(', ')}.` : 'Done. Everything looks healthy. A screenshot of this page shows it all.';
+}
+function fill(table, rows){
+  rows.forEach((r, i) => { const tr = table.rows[i] || table.insertRow(); r.forEach((v, j) => { const td = tr.cells[j] || tr.insertCell(); if (td.textContent !== String(v)) td.textContent = v; }); });
+}
+$('checkup').onclick = openCheck; $('checkclose').onclick = closeCheck;
+$('checkcopy').onclick = async () => {
+  const text = ['Space Visualizer check', $('checksay').textContent, ...(probe.info || []).map(r => r.join(': ')), ...(probe.table || []).map(r => r.join(' | '))].join('\n');
+  try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch {
+    const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); toast(ok ? 'Copied.' : 'Copying is blocked here. Take a screenshot instead.'); }
+};
 $('source').onclick = () => { start.classList.remove('gone'); bar.classList.add('off'); };
 $('sens').value = audio.sens; $('sens').oninput = e => { audio.sens = +e.target.value; store.set('sens', audio.sens); };
 press('calm', view.calm); $('name').textContent = SCENES[0].name;
 /* Sync: tap along, or nudge by hand. Remembered for each speaker or pair of headphones. */
-let taps = [];
+let taps = [], guided = false, wantGuide = false;
+/* Bluetooth is always late, and the phone often doesn't know by how much. So the first time a pair is used,
+   ask for the tap-along as soon as there is a beat to tap to. */
+function maybeGuide(){
+  if (!wantGuide || guided || !audio.fromApp() || !start.classList.contains('gone') || !$('check').hidden) return;
+  const E = audio.stage.engine; if (E.tempo.sure < .6 || audio.stage.onsets.length < 12 || audio.tension > .2) return;
+  wantGuide = false; guided = true; store.set('asked-' + audio.route.id, +(store.get('asked-' + audio.route.id) || 0) + 1);
+  $('guidetext').textContent = `${audio.route.name} plays sound a little late, so the visuals run ahead of the music. Tap along with the beat you hear, and they'll line up. You only do this once.`;
+  bar.classList.add('guided'); $('guide').hidden = $('synclater').hidden = false; $('syncbox').hidden = false; $('tapbeat').textContent = 'Tap here on each beat you hear'; taps = []; showOffset(); showBar(1e9);
+}
+function closeGuide(){ guided = false; bar.classList.remove('guided'); $('guide').hidden = $('synclater').hidden = $('syncbox').hidden = true; $('sync').setAttribute('aria-expanded', false); bar.classList.add('off'); barUntil = 0; }
+$('synclater').onclick = () => { closeGuide(); toast('You can do this any time: tap the screen, then Sync.'); };
 function showOffset(){
   const ms = Math.round(audio.offset() * 1000); $('offset').value = ms; $('offsetval').textContent = (ms > 0 ? '+' : '') + ms + ' ms';
 }
 function setOffset(ms){ store.set(audio.syncKey(), Math.round(clamp(ms, -200, 600))); showOffset(); }
 function onRoute(){
   taps = []; showOffset();
-  if (audio.route.bluetooth && store.get(audio.syncKey()) === null) toast(`${audio.route.name} may add a delay. Tap the screen, choose Sync, then tap along to lock it in.`, 7000);
+  if (guided) closeGuide(); wantGuide = audio.route.bluetooth && store.get(audio.syncKey()) === null && +(store.get('asked-' + audio.route.id) || 0) < 3;
 }
 $('sync').onclick = () => { const off = $('syncbox').hidden = !$('syncbox').hidden; $('sync').setAttribute('aria-expanded', !off); taps = []; $('tapbeat').textContent = 'Tap here on each beat you hear'; showOffset(); showBar(20000); };
 $('offset').oninput = e => setOffset(+e.target.value);
 $('tapbeat').addEventListener('pointerdown', e => {
-  e.preventDefault(); showBar(20000); const t = audio.clock() - Math.max(0, performance.now() - e.timeStamp) / 1000;
+  e.preventDefault(); e.stopPropagation(); showBar(guided ? 1e9 : 20000); const t = audio.clock() - Math.max(0, performance.now() - e.timeStamp) / 1000;
   if (taps.length && t - taps[taps.length - 1] > 2.5) taps = [];
   taps.push(t); if (taps.length < 8) { $('tapbeat').textContent = `Keep going: ${8 - taps.length} more`; return; }
   const d = matchTaps(taps.slice(-12), audio.stage.onsets, audio.known() + (audio.route.bluetooth && audio.kind === 'direct' ? .15 : 0));
   if (d === null) $('tapbeat').textContent = 'Not lined up yet. Keep tapping with the drum';
-  else { setOffset((d - audio.known()) * 1000); $('tapbeat').textContent = 'Synced. Tap again any time'; taps = []; }
+  else { setOffset((d - audio.known()) * 1000); $('tapbeat').textContent = 'Synced. Tap again any time'; taps = []; if (guided) { closeGuide(); toast(`Synced to ${audio.route.name}. This is remembered for next time.`); } }
 });
 function syncPanel(){
   if ($('syncbox').hidden || bar.classList.contains('off')) return;

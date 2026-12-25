@@ -121,8 +121,11 @@ out vec4 outColor;
 mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
 float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 vec3 hash3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
-float noise(vec3 p){ p-=.5; vec3 i=floor(p), f=p-i; return texture(uNoise,(i+f*f*(3.-2.*f)+.5)/32.).r; }
-float fbm(vec3 p){ return noise(p)*.52+noise(p*2.03+7.)*.27+noise(p*4.1+3.)*.14+noise(p*8.3+1.)*.07; }
+// uNoise is baked at startup and repeats every 16 units. r: one smooth octave. g: three octaves summed.
+float noise(vec3 p){ return texture(uNoise,p/16.).r; }
+float soft(vec3 p){ return texture(uNoise,p/16.).g; }
+float fbm(vec3 p){ return soft(p)+(noise(p*7.7+1.)-.5)*.08; }
+#define still() fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))   // even, unmoving dither
 float hist(float f,float age){ return texture(uHist,vec2(clamp(f,.01,.99),uHead-clamp(age,0.,.95))).r; }
 float mir(float a){ return abs(fract(a/TAU)*2.-1.); }   // angle -> 0..1..0, no seam
 vec3 pal(float t){
@@ -140,16 +143,16 @@ float starLayer(vec3 d,float n,float keep){
   vec3 p=d*n, id=floor(p), h=hash3(id);
   if(h.x>keep) return 0.;
   float r=length(fract(p)-.5-(h.yzx-.5)*.6);
-  float tw=.45+1.2*hist(h.y,0.)+2.2*uHat*step(.5,h.z);
+  float tw=.45+1.2*hist(h.y,0.)+1.1*uHat*step(.5,h.z);
   return pow(max(0.,1.-r*4.5),3.)*tw*(.4+h.z);
 }
 vec3 sky(vec3 d){
   float s=starLayer(d,26.,.22)*1.5+starLayer(d.zxy,52.,.2);
   float band=exp(-pow(dot(d,normalize(vec3(.35,.8,-.3)))*2.6,2.));
-  float n=fbm(d*5.+vec3(0,0,uTime*.01));
+  float n=soft(d*5.+vec3(0,0,uTime*.01));
   vec3 c=vec3(1.,.96,.9)*s;
   c+=mix(uC,uB,n)*band*pow(n,3.)*(.55+1.1*uMid);
-  c+=uA*pow(fbm(d*3.+9.),5.)*.6;
+  c+=uA*pow(soft(d*3.+9.),5.)*.6;
   return c;
 }
 </script>
@@ -164,7 +167,7 @@ vec4 disc(vec3 h,vec3 v){
   for(int j=0;j<2;j++){                       // two cross-faded phases keep the swirl from winding up
     float ph=fract(uFlow*.11+.5*float(j));
     float an=a+w*(ph-.5)*7.+uFlow*.22;
-    n+=fbm(vec3(cos(an)*r,sin(an)*r,float(j)*9.+r*1.6)*.95)*(1.-abs(2.*ph-1.));
+    n+=fbm(vec3(cos(an)*r,sin(an)*r,float(j)*5.+r*1.6)*.95)*(1.-abs(2.*ph-1.));
   }
   float lane=noise(vec3(r*5.,cos(a)*.6,sin(a)*.6+uFlow*.1));
   float s=hist(mir(a+uFlow*.13),k*.55);
@@ -178,20 +181,21 @@ vec4 disc(vec3 h,vec3 v){
 }
 vec3 scene(vec2 uv){
   vec3 ro,p,v;
-  orbit(uv,12.-1.3*uBeat-1.2*uRush+1.6*uTension,uTime*.045,.2+.1*sin(uTime*.07),.42+.12*sin(uTime*.05),1.42,ro,v);
-  p=ro+v*2.;
+  orbit(uv,11.4-.35*uBeat-.7*uRush+1.*uTension,uTime*.045,.2+.1*sin(uTime*.07),.42+.12*sin(uTime*.05),1.42,ro,v);
+  float far=dot(ro,v), in2=far*far-dot(ro,ro)+90.;            // empty space first: jump to where gravity matters
+  if(in2<0.) return sky(v);
+  p=ro+v*(-far-sqrt(in2));
   vec3 L=cross(p,v), col=vec3(0); float h2=dot(L,L), T=1., near=99.; bool fell=false;
-  for(int i=0;i<105;i++){
+  for(int i=0;i<60;i++){
     float r2=dot(p,p), r=sqrt(r2);
-    if(r<1.){ fell=true; break; }
-    if((r>13.&&dot(p,v)>0.)||T<.03) break;
-    float rho=length(p.xz), y=abs(p.y);
-    float dt=min(clamp(.14*r,.05,.7),.2+.5*rho);
-    v+=-1.5*h2*p/(r2*r2*r)*dt;
-    vec3 q=p+v*dt; near=min(near,length(p+v*clamp(-dot(p,v)/dot(v,v),0.,dt)));
-    float jw=.16+.05*y;                      // polar jets carry bass pulses
+    if(r<1.02){ fell=true; break; }
+    if((r>9.6&&dot(p,v)>0.)||T<.03) break;
+    float rho=length(p.xz), y=abs(p.y), dt=min(clamp(.19*r,.06,1.1),.16+.55*rho);
+    vec3 m=p+v*dt*.5; float m2=dot(m,m); v+=-1.5*h2*m/(m2*m2*sqrt(m2))*dt;   // midpoint step
+    vec3 q=m+v*dt*.5; near=min(near,length(p+(q-p)*clamp(-dot(p,q-p)/dot(q-p,q-p),0.,1.)));
+    float jw=.13+.045*y;                     // polar jets: a steady beam with bass pulses running up it
     float jet=exp(-rho*rho/(jw*jw))*smoothstep(.9,1.8,y)*exp(-y*.22);
-    float js=hist(.06,y*.075); col+=T*mix(uC,vec3(1),.25)*jet*dt*(.05+2.2*js*js+2.2*uSnare);
+    float js=hist(.06,y*.075); col+=T*mix(uC,vec3(1),.25)*jet*dt*(.42+1.1*js*js+1.3*uSnare);
     if(q.y*p.y<0.){ vec4 d=disc(mix(p,q,p.y/(p.y-q.y)),v); col+=T*d.rgb; T*=1.-d.a; }
     p=q;
   }
@@ -203,20 +207,20 @@ vec3 scene(vec2 uv){
 
 <script type="x-shader" id="s-worm">
 // A bending tunnel whose wall is the song itself: around = pitch, ahead = the past.
-vec2 path(float z){ return vec2(sin(z*.09)*1.9+sin(z*.037)*1.4,cos(z*.071)*1.6); }
+vec2 path(float z){ return vec2(sin(z*.07)*1.5+sin(z*.031)*1.2,cos(z*.057)*1.3); }
 vec3 scene(vec2 uv){
   float z0=uFlow*4.;
   vec3 ro=vec3(path(z0),z0), f=normalize(vec3(path(z0+4.),z0+4.)-ro);
   vec3 r=normalize(cross(vec3(0,1,0),f)), u=cross(f,r);
-  uv*=rot(uFlow*.09);
-  vec3 rd=normalize(f*(1.18-.44*uBeat+.35*uTension-.25*uDrop)+r*uv.x+u*uv.y);
+  uv*=rot(uFlow*.05);
+  vec3 rd=normalize(f*(1.12-.1*uBeat+.2*uTension-.12*uDrop)+r*uv.x+u*uv.y);
   rd.xz*=rot(uLook.x); rd.yz*=rot(uLook.y);
   float t=.15, glow=0.; vec3 col=vec3(0), gc=vec3(0); bool hit=false;
   float a=0.,h=0.,zc=0.,ac=0.,last=.4,face=0.; vec3 p;
-  for(int i=0;i<64;i++){
+  for(int i=0;i<54;i++){
     p=ro+rd*t; vec2 q=p.xy-path(p.z);
     float rr=length(q); a=atan(q.y,q.x)+p.z*.05;
-    ac=(floor(a/TAU*44.)+.5)/44.*TAU; zc=floor(p.z)+.5;
+    ac=(floor(a/TAU*36.)+.5)/36.*TAU; zc=floor(p.z)+.5;
     float dist=max(0.,p.z-z0);
     h=hist(mir(ac),max(0.,zc-z0)/52.);
     float d=2.35-h*h*1.05-rr;
@@ -226,24 +230,24 @@ vec3 scene(vec2 uv){
         float a0=t-last, b0=t;
         for(int k=0;k<6;k++){
           float m=(a0+b0)*.5; p=ro+rd*m; q=p.xy-path(p.z);
-          float am=atan(q.y,q.x)+p.z*.05, cm=(floor(am/TAU*44.)+.5)/44.*TAU, zm=floor(p.z)+.5, hm=hist(mir(cm),max(0.,zm-z0)/52.);
+          float am=atan(q.y,q.x)+p.z*.05, cm=(floor(am/TAU*36.)+.5)/36.*TAU, zm=floor(p.z)+.5, hm=hist(mir(cm),max(0.,zm-z0)/52.);
           if(2.35-hm*hm*1.05-length(q)<0.){ b0=m; a=am; ac=cm; zc=zm; h=hm; } else a0=m;
         }
         t=b0; p=ro+rd*t; face=1.;
       }
       break;
     }
-    float st=clamp(d*.62,.03,1.5);
+    float st=clamp(d*.72,.035,1.6);
     gc+=pal(mir(ac)*.55+zc*.012)*h*h*exp(-d*5.)*st*exp(-t*.035);
     t+=st; last=st; if(t>48.) break;
   }
   col+=gc*.55;
   if(hit){
-    vec2 cell=vec2(fract(a/TAU*44.),fract(p.z));
+    vec2 cell=vec2(fract(a/TAU*36.),fract(p.z));
     vec2 e=smoothstep(vec2(0),vec2(.14,.07),cell)*smoothstep(vec2(0),vec2(.14,.07),1.-cell);
     float box=e.x*e.y;
     vec3 base=pal(mir(ac)*.55+zc*.012);
-    float n=fbm(vec3(cos(a)*3.,sin(a)*3.,p.z*.6));
+    float n=soft(vec3(cos(a)*3.,sin(a)*3.,p.z*.6));
     vec3 c=base*(.02+.2*n*n+2.2*h*h*h+.18*uSnare*step(.6,hash(vec2(ac*9.,zc))))*box+base*(1.-box)*(.02+.12*h);
     for(int i=0;i<4;i++){ float g=uShock[i]; c+=mix(base,vec3(1),.25)*1.*smoothstep(0.,.12,g)*exp(-pow((p.z-z0-3.-g*44.)*.5,2.))*(1.-g); }
     c=mix(c,base*(.05+1.1*h*h)+base*.5*uGlow*h,face);
@@ -251,11 +255,11 @@ vec3 scene(vec2 uv){
   }
   col+=mix(uB,vec3(1),.45)*(1.-exp(-t*t*.0006))*(.14+.3*uBass+.45*uGlow+.35*uTension);   // light at the far end
   float R=length(uv), an=atan(uv.y,uv.x)/TAU+.5;                    // star streaks
-  for(int i=0;i<3;i++){
-    float N=46.+37.*float(i), id=floor(an*N), rn=hash(vec2(id,float(i)*7.+1.));
-    float s=fract((.4+rn)/(R+.03)*.35+uFlow*(.7+rn)+rn*9.);
-    float w=smoothstep(.5,.1,abs(fract(an*N)-.5));
-    col+=vec3(1.,.95,.9)*(1.-.5*uDrop)*w*smoothstep(.84,.98,s)*smoothstep(1.,.985,s)*step(rn,.42)*smoothstep(.05,.7,R)*(.2+1.1*hist(rn*2.,0.)+1.6*uHat);
+  for(int i=0;i<2;i++){
+    float N=40.+34.*float(i), id=floor(an*N), rn=hash(vec2(id,float(i)*7.+1.));
+    float s=fract((.4+rn)/(R+.03)*.35+uFlow*(.4+.5*rn)+rn*9.);
+    float w=smoothstep(.26,.0,abs(fract(an*N)-.5));
+    col+=vec3(1.,.95,.9)*(1.-.5*uDrop)*w*smoothstep(.84,.98,s)*smoothstep(1.,.985,s)*step(rn,.3)*smoothstep(.12,.8,R)*(.2+1.1*hist(rn*2.,0.)+1.6*uHat);
   }
   return col;
 }
@@ -274,14 +278,14 @@ vec3 moon(vec3 ro,vec3 rd,vec3 c,float r,vec3 tint,inout float tmin,vec3 col){
 vec3 scene(vec2 uv){
   vec3 ro,rd; float roll=.2*sin(uTime*.06);
   orbit(uv,4.7,uTime*.06,.12+.15*sin(uTime*.05),roll,1.5,ro,rd);
-  float R=1.08+.08*uBass+.24*uBeat-.3*uTension+.2*uDrop, tca=-dot(ro,rd), b=length(ro+rd*tca), x=max(0.,(b-R)/R), ts=1e3;
+  float R=1.08+.08*uBass+.13*uBeat-.2*uTension+.12*uDrop, tca=-dot(ro,rd), b=length(ro+rd*tca), x=max(0.,(b-R)/R), ts=1e3;
   vec3 col=sky(rd)*(.35+.65*smoothstep(.1,1.2,x));
   float a=atan(uv.y,uv.x); vec2 ca=vec2(cos(a),sin(a));
   float lick=noise(vec3(ca*5.,x*2.-uFlow*.9))-.5+.5*(noise(vec3(ca*13.,x*3.-uFlow*1.6))-.5);
   float s=mix(hist(mir(a+1.57+uTime*.03+lick*.5),0.),hist(mir(a+1.57+uTime*.03+lick*.5),max(0.,x*.2+lick*.16)),.55);
   float fl=noise(vec3(ca*3.2,x*1.3-uFlow*1.1)), fi=noise(vec3(ca*11.,x*1.1-uFlow*1.9+20.));
   float reach=5.4-3.7*s-3.*lick;
-  float cor=exp(-x*reach)*(.2+2.6*s*s)*(.35+1.5*fl*fl+1.3*fi*fi);
+  float cor=exp(-x*reach)*smoothstep(2.1,.5,x)*(.2+2.6*s*s)*(.35+1.5*fl*fl+1.3*fi*fi);
   float ray=pow(noise(vec3(ca*7.,uFlow*.35)),4.)*exp(-x*1.1)*(.3+1.2*uTreb+4.*uSnare);
   vec3 cc=mix(mix(vec3(1.,.92,.78),uA,.35),pal(.05+x*.38),smoothstep(0.,.7,x));
   col+=cc*(cor*(.8+1.1*uGlow)+ray*.6+.05/(x*3.+.09)*(.5+.8*uLevel));
@@ -290,7 +294,7 @@ vec3 scene(vec2 uv){
     ts=tca-sqrt(R*R-b*b); vec3 n=(ro+rd*ts)/R;
     float mu=max(0.,dot(n,-rd));
     vec3 q=n*2.3; q.xz*=rot(uTime*.05);
-    vec3 w=vec3(fbm(q+uFlow*.13),fbm(q+5.2-uFlow*.1),fbm(q+9.7))-.5;
+    vec3 w=vec3(soft(q+uFlow*.13),soft(q+5.2-uFlow*.1),soft(q+9.7))-.5;
     float f=fbm(q*1.25+w*2.9), g=noise(q*7.+w*9.+uFlow*.5);
     float band=clamp((f-.25)*2.,0.,1.);
     float e=hist(band,.0);
@@ -316,7 +320,7 @@ vec3 scene(vec2 uv){
 const int SL=20; const float R0=2.15, R1=4.5, PR=1.6;
 vec3 scene(vec2 uv){
   vec3 ro,rd, L=normalize(vec3(.75,.42,.35));
-  orbit(uv,7.9-.9*uBeat+1.2*uTension-.5*uRush,uTime*.05,.5+.13*sin(uTime*.08),-.4+.1*sin(uTime*.045),1.62,ro,rd);
+  orbit(uv,7.6-.22*uBeat+.8*uTension-.3*uRush,uTime*.05,.5+.13*sin(uTime*.08),-.4+.1*sin(uTime*.045),1.62,ro,rd);
   vec3 col=sky(rd); float tp=1e3, b=dot(ro,rd), d=b*b-dot(ro,ro)+PR*PR, rim=0.;
   float cl=length(ro-rd*b);
   if(d>0.&&b<0.){
@@ -335,7 +339,7 @@ vec3 scene(vec2 uv){
     col+=uC*au*pow(noise(vec3(m.xz*7.,uFlow*.8)),2.)*(.2+2.5*uTreb+7.*uHat);     // aurora
     col+=mix(uB,vec3(1),.3)*pow(1.-max(0.,dot(n,-rd)),3.2)*(.15+day*1.3);
   }else col+=uB*exp(-(cl-PR)*7.)*.55*(b<0.?1.:0.);
-  vec3 acc=vec3(0); float T=1., H=.62+.42*uBeat+.35*uDrop, dir=sign(ro.y);
+  vec3 acc=vec3(0); float T=1., H=.66+.34*uBeat+.3*uDrop, dir=sign(ro.y);
   for(int i=0;i<=SL;i++){
     float y=dir*H*(1.-2.*float(i)/float(SL)), t=(y-ro.y)/rd.y;
     if(t<0.) continue;
@@ -364,34 +368,40 @@ vec3 scene(vec2 uv){
 </script>
 
 <script type="x-shader" id="s-neb">
-// Volumetric clouds with lightning on the beat.
+// Dark dust clouds in front of glowing gas, lit by one young star. Sound spreads out through the gas from the star.
 vec3 scene(vec2 uv){
-  uv*=rot(.15*sin(uTime*.05)+uFlow*.02);
-  vec3 ro=vec3(sin(uFlow*.12)*2.,cos(uFlow*.09)*1.5,uFlow*1.15+9.), rd=normalize(vec3(uv,1.3-.3*uBeat+.4*uTension-.3*uDrop));
-  rd.xz*=rot(uLook.x+.25*sin(uTime*.06)); rd.yz*=rot(uLook.y);
-  float t=.4+.35*hash(gl_FragCoord.xy+fract(uTime)*43.), T=1.; vec3 col=vec3(0), Ld=normalize(vec3(.5,.7,.3));
-  vec3 bolt[4]; for(int k=0;k<4;k++){ float a=float(k)*2.4+1.; bolt[k]=ro+vec3(cos(a)*1.6,sin(a)*1.5,3.6+float(k)*1.1); }
-  for(int i=0;i<44;i++){
-    vec3 p=ro+rd*t; float big=noise(p*.33+4.), st=.2+t*.022, n=big*.62+noise(p*.9)*.3;
-    if(n+.17<.575-.05*uBass){ t+=st*1.25; continue; }      // cannot be cloud here
-    n+=noise(p*2.4)*.14+noise(p*5.7)*.06;
-    float d=smoothstep(.575,.88,n+.05*uBass)*smoothstep(.3,1.6,t);
-    if(d>.005){
-      float n2=noise((p+Ld*.7)*.33+4.)*.62+noise((p+Ld*.7)*.9)*.3+.1;
-      float lit=clamp(.55+(n-n2)*3.2,0.,1.6);
-      float f=clamp((big-.3)*2.,0.,1.), s=hist(f,t*.05);
-      vec3 c=pal(big*1.35+.1+p.z*.012);
-      vec3 e=c*(.05+(.55+.3*uGlow)*lit*lit+.12*uSnare*(1.-lit*.6))+pal(big*1.35+.35)*s*s*1.5*(1.-.4*d);
-      for(int k=0;k<4;k++){
-        float g=uShock[k]; vec3 fp=bolt[k];
-        e+=mix(c,vec3(1),.55)*(1.-g)*(1.-g)*step(g,.999)*2.2/(1.+6.*dot(p-fp,p-fp));
-      }
-      float al=1.-exp(-d*st*2.6);
-      col+=T*al*e*exp(-t*.05); T*=1.-al; if(T<.03) break;
+  uv*=rot(.12*sin(uTime*.05)+uFlow*.012);
+  vec3 ro=vec3(sin(uFlow*.12)*2.,cos(uFlow*.09)*1.5,uFlow*.9+26.), rd=normalize(vec3(uv,1.25-.06*uBeat+.2*uTension-.1*uDrop));
+  vec2 lk=vec2(uLook.x+.15*sin(uTime*.06),uLook.y); rd.xz*=rot(lk.x); rd.yz*=rot(lk.y);
+  vec3 sd=normalize(vec3(.10*sin(uTime*.05),.14+.05*cos(uTime*.043),1.)), sun=ro+sd*13., hot=mix(vec3(1.,.93,.82),uA,.15);
+  float ang=acos(clamp(dot(rd,sd),-1.,1.)), T=1., t=3.2+.05*hash(gl_FragCoord.xy); vec3 col=vec3(0);
+  vec3 bolt[4]; for(int k=0;k<4;k++){ float a=float(k)*2.4+1.; bolt[k]=ro+vec3(cos(a)*2.4,sin(a)*2.6,7.+float(k)*1.3); }
+  for(int i=0;i<34;i++){
+    vec3 p=ro+rd*t; vec2 a=texture(uNoise,(p*.3+4.)/16.).rg, w=p.xy-ro.xy-sd.xy*t; float st=.16+t*.024, n=mix(a.r,a.g,.6)-.38*exp(-dot(w,w)*.16)+.04;
+    if(n<.45){ t+=st*1.4; if(t>13.) break; continue; }
+    n+=(noise(p*1.9)-.5)*.12+(noise(p*4.6)-.5)*.055;
+    float d=smoothstep(.5,.62,n)*smoothstep(3.,5.,t);
+    if(d>.01){
+      vec3 to=sun-p; float r2=dot(to,to); vec3 ld=to/sqrt(r2);
+      float lit=clamp(.30+(n-mix(a.r,soft((p+ld*.7)*.3+4.),.6))*6.5,0.,1.6);
+      vec3 c=pal((a.r-.5)*1.3+.02), e=c*.045+mix(c,hot,.35)*lit*lit*(.16+(9.+6.*uGlow)/(6.+r2))+c*.10*uSnare*lit;
+      for(int k=0;k<4;k++){ float g=uShock[k]; vec3 o=p-bolt[k]; e+=mix(uB,vec3(1),.5)*(1.-g)*(1.-g)*step(g,.999)*1.5/(1.+3.5*dot(o,o)); }
+      float al=1.-exp(-d*st*7.);
+      col+=T*al*e; T*=1.-al; if(T<.02) break;
     }
-    t+=st;
+    t+=st; if(t>13.) break;
   }
-  return col+T*sky(rd)*1.2;
+  if(T>.02){                                               // the gas behind
+    vec3 q=rd*4.+vec3(0,0,uTime*.012); float w=soft(q*.7+3.), g=fbm(q*1.5+w*2.2), f=fbm(q*3.6-w*3.);
+    float wave=hist(clamp(ang*.55,0.,1.),ang*.42), near=exp(-ang*2.4);
+    vec3 gas=mix(mix(hot,uA,smoothstep(0.,.35,ang)),mix(uB,uC,smoothstep(.45,1.,ang+(w-.5)*1.2)),smoothstep(.2,.75,ang+(g-.5)*.8));
+    gas*=pow(g,1.6)*(.35+1.3*f)*(1.6+3.4*near*(1.+.6*uGlow)+2.6*wave*wave);
+    for(int k=0;k<4;k++){ float s=uShock[k]; gas+=mix(uA,vec3(1),.3)*exp(-pow((ang-s*1.5)*9.,2.))*(1.-s)*g*.7; }
+    float s=starLayer(rd,26.,.3)*1.4+starLayer(rd.zxy,52.,.26);
+    vec2 o=rd.xy-sd.xy; float spike=exp(-abs(o.x)*190.)*exp(-abs(o.y)*7.)+exp(-abs(o.y)*190.)*exp(-abs(o.x)*7.);
+    col+=T*(gas+vec3(1.,.96,.9)*s+hot*(exp(-ang*ang*4200.)*6.+spike*(.6+1.5*uGlow)));
+  }
+  return col+hot*.011/(ang*ang*14.+.03)*(.4+.9*uGlow);
 }
 </script>
 
@@ -454,8 +464,8 @@ vec3 starGrid(vec2 q,float n,float keep,float seed,float px){
 }
 vec4 cluster(vec2 q,float px){
   float r=length(q), w=fbm(vec3(q*1.3,uTime*.015)), n=fbm(vec3(q*2.2+w*1.9,3.+uTime*.02)), n2=fbm(vec3(q*3.4-w*2.2,8.));
-  float fall=exp(-r*r*1.5), s=hist(clamp(n*1.6-.3,0.,1.),r*.3);
-  vec3 c=pal(n*1.5+.1)*pow(n,2.4)*fall*(1.1+4.*s+.8*uGlow)*smoothstep(.2,.62,n2);
+  float fall=exp(-r*r*1.5), s=hist(clamp(r*.9,0.,1.),r*.25);
+  vec3 c=pal(n*1.2+.05)*pow(n,2.6)*fall*(.75+1.7*s+.5*uGlow)*smoothstep(.3,.62,n2);
   c+=uA*pow(max(0.,n2-.38),2.)*fall*4.*(.4+uBass);
   c+=(starGrid(q,5.,.42,1.,px)*1.3+starGrid(q+3.1,11.,.4,2.,px)+starGrid(q-7.7,25.,.36,3.,px)*.8+starGrid(q+1.7,56.,.3,4.,px)*.5)*smoothstep(1.5,.2,r)*(.35+fall);
   for(int i=0;i<4;i++){ float g=uShock[i]; c+=pal(.6+g*.4)*exp(-pow((r-g*1.3)*9.,2.))*(1.-g)*(.1+n*.9)*fall; }
@@ -483,10 +493,10 @@ vec4 cosmos(vec2 q,float px){
     float z=sqrt(max(0.,R*R-r*r));
     for(int j=0;j<4;j++){
       float k=float(j), dz=mix(-.8,.95,k/3.); vec3 p=vec3(q*(1.12-.1*k),z*dz); p.xz*=rot(uTime*.03); p*=6.4;
-      vec2 f=vec2(noise(p+k*7.),noise(p.zxy+19.+k*3.))-.5; float d=dot(f,f), knot=noise(p*2.3+5.);
-      float fil=exp(-d*(px<.0022?700.:300.))*(.35+knot)+.10*exp(-d*40.), s=hist(abs(fract(knot*1.7)*2.-1.),length(p)*.04);
+      vec2 f=vec2(noise(p+k*7.3+.4),noise(p.zxy+19.6+k*3.7))-.5; float d=dot(f,f), knot=noise(p*2.3+5.);
+      float fil=exp(-d*(px<.0022?620.:190.))*(.25+1.2*knot)+(px<.0022?.05:.10)*exp(-d*34.), s=hist(.10+.22*k,length(p)*.045);
       c+=pal(knot*.9+k*.13)*fil*(.3+2.3*s+.5*uGlow)*(.5+.22*k);
-      vec3 g=p*8.; vec3 h=hash3(floor(g)); c+=vec3(1.,.95,.9)*smoothstep(.26,.0,length(fract(g)-.5-(h-.5)*.5))*step(h.x,.34)*smoothstep(.04,.0,d)*(.6+3.*hist(h.y,0.));
+      vec3 g=p*8.; vec3 h=hash3(floor(g)); c+=vec3(1.,.95,.9)*smoothstep(.15,.0,length(fract(g)-.5-(h-.5)*.6))*step(h.x,.5)*smoothstep(.03,.0,d)*(1.+3.5*hist(h.y,0.));
     }
     c*=a;
   }
@@ -512,53 +522,60 @@ vec3 scene(vec2 uv){
 
 <script type="x-shader" id="web">
 // Shared by the cosmic web's glow and its galaxies: filaments run where two smooth fields both cross zero.
-vec2 web(vec3 p){ return vec2(noise(p*.17+3.),noise(p.zxy*.17+17.))-.5; }
-vec3 webEye(){ return vec3(sin(uFlow*.11)*2.,cos(uFlow*.083)*1.6,uFlow*1.9); }
-vec3 webTurn(){ return vec3(uLook.x+.22*sin(uTime*.05),uLook.y+.1*sin(uTime*.071),.2*sin(uTime*.043)+uFlow*.012); }
-float webFoc(){ return 1.2-.24*uBeat+.35*uTension-.25*uDrop; }
+const float WZ=16./.17;                                  // the whole web repeats after this distance
+vec2 web(vec3 p){ return vec2(noise(p*.17+3.31),noise(p.zxy*.17+9.67))-.5; }
+vec3 webEye(){ return vec3(sin(uFlow*.11)*2.,cos(uFlow*.083)*1.6,uFlow*1.5); }
+vec3 webTurn(){ return vec3(uLook.x+.2*sin(uTime*.05),uLook.y+.1*sin(uTime*.071),.2*sin(uTime*.043)+uFlow*.01); }
+float webFoc(){ return 1.15-.05*uBeat+.2*uTension-.1*uDrop; }
+vec3 webTint(vec3 p){ return pal(noise(p*.07+2.)*1.9+.1); }
 </script>
 <script type="x-shader" id="s-web">
+// Only the soft glow around each thread. The threads themselves are the galaxies, drawn sharp on top.
 vec3 scene(vec2 uv){
   vec3 k=webTurn(), ro=webEye(); uv*=rot(k.z); vec3 rd=normalize(vec3(uv,webFoc())); rd.yz*=rot(k.y); rd.xz*=rot(k.x);
-  float t=.6+.5*hash(gl_FragCoord.xy+fract(uTime)*37.); vec3 col=vec3(0);
-  for(int i=0;i<40;i++){
-    vec3 p=ro+rd*t; float st=.24+t*.042; vec2 f=web(p); float d=dot(f,f);
-    if(d>.07) st*=1.45;                      // open void: take longer strides
-    if(d<.045){
-      float n=noise(p*.75+5.), s=hist(abs(fract(n*1.5)*2.-1.),t*.034), core=.85*exp(-d*max(300.,820.-t*26.)), halo=exp(-d*130.);
-      vec3 c=pal(noise(p*.07+2.)*2.2+t*.012);
-      float front=0.; for(int j=0;j<4;j++){ float g=uShock[j]; front+=exp(-pow((t-g*26.)*.42,2.))*(1.-g); }
-      vec3 e=c*halo*(.015+.16*n*n+.22*s+.16*front)+mix(c,vec3(1),.25)*core*(.3+3.4*s*s+2.2*front+.7*uGlow);
-      col+=e*st*exp(-t*.055)*smoothstep(.4,2.,t);
+  float t=1.2; vec3 col=vec3(0);
+  for(int i=0;i<24;i++){
+    vec3 p=ro+rd*t; float st=.42+t*.055; vec2 f=web(p); float d=dot(f,f);
+    if(d<.05){
+      float g0=exp(-d*95.), front=0.; for(int j=0;j<4;j++){ float g=uShock[j]; front+=exp(-pow((t-g*24.)*.4,2.))*(1.-g); }
+      col+=webTint(p)*g0*g0*(.10+.55*hist(fract(p.z*.02),t*.034)+.42*front+.12*uGlow)*st*exp(-t*.09)*smoothstep(2.5,7.5,t);
     }
     t+=st;
   }
-  return col*.95+vec3(.8,.85,1.)*starLayer(rd,70.,.22)*.35+uB*.012;
+  return col*.62+vec3(.8,.85,1.)*starLayer(rd,60.,.2)*.35;
 }
 </script>
-<script type="x-shader" id="web-v">
-uniform float uAspect,uPx; out vec3 vC; out float vS; flat out vec4 vG;
+<script type="x-shader" id="web-place">
+// Runs once. Slides every galaxy onto its nearest filament and remembers where it ended up.
+out vec4 tPos, tRnd;
 float h1(uint n){ n=(n<<13U)^n; n=n*(n*n*15731U+789221U)+1376312589U; return float(n&0x7fffffffU)/2147483647.; }
 void main(){
   uint i=uint(gl_VertexID)*7U+31U; vec3 h=vec3(h1(i),h1(i+1U),h1(i+2U)), j=vec3(h1(i+3U),h1(i+4U),h1(i+5U)); float b=h1(i+6U);
-  vec3 ro=webEye(), p=vec3((h.xy*2.-1.)*13.,h.z*28.); p.z+=28.*ceil((ro.z-p.z)/28.);
-  vec3 p0=p;
-  for(int k=0;k<3;k++){                                   // slide each galaxy onto its nearest filament
+  vec3 p=vec3((h.xy*2.-1.)*13.,h.z*WZ);
+  for(int k=0;k<5;k++){
     vec2 f=web(p); const float e=.35;
     vec2 fx=(web(p+vec3(e,0,0))-f)/e, fy=(web(p+vec3(0,e,0))-f)/e, fz=(web(p+vec3(0,0,e))-f)/e;
     vec3 a=vec3(fx.x,fy.x,fz.x), c=vec3(fx.y,fy.y,fz.y); float aa=dot(a,a)+2e-4, cc=dot(c,c)+2e-4, ac=dot(a,c), D=aa*cc-ac*ac+1e-8;
     vec3 s=-(a*(cc*f.x-ac*f.y)+c*(aa*f.y-ac*f.x))/D; p+=s*min(1.,2.2/(length(s)+1e-4));
   }
-  float stray=dot(web(p),web(p)); p+=(j-.5)*mix(.3,1.9,b*b*b);
-  vec3 q=p-ro, k=webTurn(); q.xz*=rot(-k.x); q.yz*=rot(-k.y); q.xy*=rot(-k.z);
-  float z=q.z, s=hist(b,z*.02), front=0.; for(int m=0;m<4;m++){ float g=uShock[m]; front+=exp(-pow((z-g*26.)*.42,2.))*(1.-g); }
-  vec2 m=uAspect>1.?vec2(1./uAspect,1.):vec2(1.,uAspect);
-  gl_Position=z>.3?vec4(q.xy/z*webFoc()*m,0.,1.):vec4(9.,9.,9.,1.);
-  float big=.05+.42*pow(j.x,7.);
-  gl_PointSize=clamp(uPx*big*(1.+.5*s)*1.7/z,2.2,uPx*.26);
-  vS=smoothstep(.3,1.6,z)*exp(-z*.06)*(.7+2.4*s+1.6*front+.8*uHat*step(.7,b))*(stray<.012?1.:.25);
-  vC=mix(vec3(1.,.93,.84),pal(noise(p*.07+2.)*2.2+b*.25),.62);
-  vG=vec4(j.y*TAU,.28+.7*j.z,step(.45,b),gl_PointSize);
+  vec2 f=web(p); float stray=dot(f,f); p+=(j-.5)*mix(.25,1.7,b*b*b);
+  tPos=vec4(p,stray); tRnd=vec4(j,b); gl_Position=vec4(0.);
+}
+</script>
+<script type="x-shader" id="web-v">
+layout(location=0) in vec4 aPos; layout(location=1) in vec4 aRnd;
+uniform float uAspect,uPx; out vec3 vC; out float vS; flat out vec4 vG;
+void main(){
+  vec3 ro=webEye(), p=aPos.xyz, j=aRnd.xyz; float b=aRnd.w; p.z+=WZ*ceil((ro.z-p.z)/WZ);
+  gl_Position=vec4(9.,9.,9.,1.); gl_PointSize=1.; vC=vec3(0); vS=0.; vG=vec4(0,1,0,1);
+  if(p.z-ro.z>34.) return;
+  vec3 q=p-ro, k=webTurn(); q.xz*=rot(-k.x); q.yz*=rot(-k.y); q.xy*=rot(-k.z); float z=q.z; if(z<.35) return;
+  float s=hist(b,z*.02), front=0.; for(int m=0;m<4;m++){ float g=uShock[m]; front+=exp(-pow((z-g*24.)*.5,2.))*(1.-g); }
+  vec2 m=uAspect>1.?vec2(1./uAspect,1.):vec2(1.,uAspect); gl_Position=vec4(q.xy/z*webFoc()*m,0.,1.);
+  float big=.03+.42*pow(j.x,11.), px=uPx*big*(1.+.35*s)*1.7/z, small=min(1.,px/2.2);
+  gl_PointSize=clamp(px,2.2,uPx*.2);
+  vS=small*smoothstep(.35,2.,z)*exp(-z*.045)*(.42+1.1*s+.9*front+.6*uHat*step(.7,b))*(aPos.w<.012?1.:.18);
+  vC=mix(vec3(1.,.93,.84),webTint(p),.68); vG=vec4(j.y*TAU,.28+.7*j.z,step(.4,b),gl_PointSize);
 }
 </script>
 <script type="x-shader" id="web-f">
@@ -567,7 +584,7 @@ void main(){
   vec2 q=gl_PointCoord*2.-1.; float edge=smoothstep(1.,.65,length(q)), c=cos(vG.x), s=sin(vG.x); q=mat2(c,-s,s,c)*q; q.y/=vG.y;
   float r=length(q), core=exp(-r*r*34.), disc=exp(-r*3.6);
   float arm=mix(1.,.35+1.5*pow(.5+.5*cos(atan(q.y,q.x)*2.-log(r+.05)*4.5),2.),vG.z*smoothstep(7.,16.,vG.w));   // near ones show their spiral
-  o=vec4((vC*disc*arm*.8+mix(vC,vec3(1.,.95,.85),.7)*core*1.5)*vS*edge,1.);
+  o=vec4((vC*disc*arm*.75+mix(vC,vec3(1.,.95,.85),.6)*core*1.1)*vS*edge,1.);
 }
 </script>
 
@@ -582,12 +599,12 @@ void main(){
   vec2 m=uAspect>1.?vec2(1./uAspect,1.):vec2(1.,uAspect);
   gl_Position=vec4(q/z*1.4*m,0.,1.);
   vS=smoothstep(0.,.9,z)*smoothstep(9.,5.,z)*(.12+1.5*s*s); vC=mix(vec3(1.),pal(d*.7),.65);
-  gl_PointSize=clamp(uPx*(.007+.02*s)*(2.2/z+.4),1.5,46.);
+  gl_PointSize=clamp(uPx*(.0055+.012*s)*(1.6/z+.5),1.8,uPx*.022);
 }
 </script>
 <script type="x-shader" id="dust-f">
 in vec3 vC; in float vS; out vec4 o;
-void main(){ float r=length(gl_PointCoord*2.-1.); o=vec4(vC*vS*(exp(-r*r*7.)*1.2+exp(-r*r*50.)*1.6)*smoothstep(1.,.7,r),1.); }
+void main(){ float r=length(gl_PointCoord*2.-1.); o=vec4(vC*vS*(exp(-r*r*9.)*.8+exp(-r*r*42.)*2.)*smoothstep(1.,.7,r),1.); }
 </script>
 
 <script type="x-shader" id="blur-f">
@@ -602,24 +619,29 @@ void main(){
 uniform sampler2D uT,uG1,uG2; uniform vec2 uRes; uniform float uTime,uBeat,uGlow,uSnare,uDrop,uRush,uTension,uTwist,uWarp,uKal,uCalm; uniform sampler2D uAvg; uniform vec4 uShock; out vec4 o;
 vec2 fit; float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
 vec2 st(vec2 q){ return q/fit*.5+.5; }
-vec3 smp(vec2 q){ vec2 p=st(q); return texture(uT,p).rgb+texture(uG1,p).rgb*.32+texture(uG2,p).rgb*.38; }
+vec3 glow(vec2 p){ return texture(uG1,p).rgb*.24+texture(uG2,p).rgb*.30; }
+/* Sharper enlargement than plain stretching: a five-tap Catmull-Rom filter, then a touch of edge contrast. */
+vec3 clear(vec2 p){
+  vec2 n=vec2(textureSize(uT,0)), x=p*n-.5, i=floor(x), f=x-i, w0=f*(-.5+f*(1.-.5*f)), w1=1.+f*f*(-2.5+1.5*f), w2=f*(.5+f*(2.-1.5*f)), w3=f*f*(-.5+.5*f), w=w1+w2;
+  vec2 a=(i-.5)/n, m=(i+.5+w2/w)/n, z=(i+2.5)/n;
+  vec3 l=texture(uT,vec2(a.x,m.y)).rgb, r=texture(uT,vec2(z.x,m.y)).rgb, u=texture(uT,vec2(m.x,a.y)).rgb, d=texture(uT,vec2(m.x,z.y)).rgb, c=texture(uT,m).rgb;
+  float s=w.x*w.y+w0.x*w.y+w3.x*w.y+w.x*w0.y+w.x*w3.y;
+  vec3 v=(c*w.x*w.y+l*w0.x*w.y+r*w3.x*w.y+u*w.x*w0.y+d*w.x*w3.y)/s, lo=min(c,min(min(l,r),min(u,d))), hi=max(c,max(max(l,r),max(u,d)));
+  return clamp(v+(c-(l+r+u+d)*.25)*.32,lo*.85,hi*1.12+.01);
+}
 void main(){
   fit=uRes/min(uRes.x,uRes.y); vec2 q=(gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y);
   if(uKal>.001){ float r=length(q),a=atan(q.y,q.x)+uTime*.06,s=3.14159265/3.; a=abs(mod(a,s)-s*.5)-uTime*.03;
     vec2 k=vec2(cos(a),sin(a))*r; k=abs(mod(k+fit,4.*fit)-2.*fit)-fit; q=mix(q,k,uKal); }
-  // Kick punches in, snare twists, a build-up closes in and trembles, a drop blows it open.
-  q*=1.-.085*uBeat-.14*uTension+.1*uDrop; float tw=.055*uTwist; q*=mat2(cos(tw),-sin(tw),sin(tw),cos(tw));
-  q+=uTension*uTension*.012*vec2(sin(uTime*71.),cos(uTime*83.))*(1.-uCalm);
+  // Small, quick moves only: anything larger smears the picture. The scenes carry the beat in light and shape.
+  q*=1.-.022*uBeat-.07*uTension+.03*uDrop; float tw=.018*uTwist; q*=mat2(cos(tw),-sin(tw),sin(tw),cos(tw));
   float r=length(q)+1e-4; vec2 d=q/r;
-  for(int i=0;i<4;i++){ float g=uShock[i],x=(r-g*2.4)*5.; q+=d*x*exp(-x*x)*.07*(1.-g)*(1.-uCalm); }
-  vec3 c; float ca=(.0004+.0035*uBeat*(1.-uCalm)+.022*uDrop)*r;
-  c=vec3(smp(q*(1.+ca)).r,smp(q).g,smp(q*(1.-ca)).b);
-  if(uWarp>.01){ vec3 s=vec3(0); float j=h(gl_FragCoord.xy);
-    for(int i=0;i<12;i++) s+=smp(q*(1.-uWarp*.72*(float(i)+j)/12.));
-    c=mix(c,s/12.*(1.+.35*uWarp),min(1.,uWarp*2.)); }
-  else{ vec2 p=st(q), e=1.1/vec2(textureSize(uT,0));   // clarity: bring back the edges that upscaling softens
-    vec3 m=texture(uT,p).rgb, b=texture(uT,p+e*vec2(.7,.7)).rgb+texture(uT,p-e*vec2(.7,.7)).rgb+texture(uT,p+e*vec2(.7,-.7)).rgb+texture(uT,p+e*vec2(-.7,.7)).rgb;
-    c=max(c+clamp((m-b*.25)*.7,-.25*m,.3*m+.02),0.); }
+  for(int i=0;i<4;i++){ float g=uShock[i],x=(r-g*2.4)*6.; q+=d*x*exp(-x*x)*.022*(1.-g)*(1.-uCalm); }
+  vec2 p=st(q); vec3 c;
+  if(uWarp>.02){ c=vec3(0); float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    for(int i=0;i<8;i++) c+=texture(uT,st(q*(1.-uWarp*.34*(float(i)+j)/8.))).rgb; c/=8.; }
+  else c=clear(p);
+  c+=glow(p);
   // Auto exposure from the average of the bloom, then a tone curve that keeps bright colours colourful.
   float avg=dot(texture(uAvg,vec2(.5)).rgb,vec3(.333)); c*=1.75/(1.+4.4*avg)*(.82+.55*uGlow+.55*uDrop+.18*uRush);
   c=mix(c,vec3(dot(c,vec3(.3,.6,.1))),.7*uTension)*(1.-.35*uTension); c+=uDrop*uDrop*uDrop*vec3(.22,.2,.18);
@@ -627,8 +649,19 @@ void main(){
   c=mix(c,c*c*(3.-2.*c),.45);
   float lum=dot(c,vec3(.25,.6,.15)), sat=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)); c=max(mix(vec3(lum),c,1.+.42*(1.-sat)*(1.-uTension)),0.);   // vibrance: lifts muted colours most
   c*=1.-(.38+.6*uTension)*smoothstep(.7-.5*uTension,2.3-.8*uTension,r); c=pow(clamp(c,0.,1.),vec3(.95));
-  o=vec4(c+(h(gl_FragCoord.xy+fract(uTime))-.5)*.022,1.);
+  o=vec4(c+(h(gl_FragCoord.xy+fract(uTime))-.5)*.010,1.);
 }
+</script>
+
+<script type="x-shader" id="bake-f">
+uniform float uZ; out vec4 o;
+float h(ivec3 p,int m,uint k,vec3 d){                       // gradient noise: rounder shapes than plain value noise
+  p=((p%m)+m)%m; uint n=uint(p.x)+uint(p.y)*157u+uint(p.z)*24593u+k*7919u; n=(n^61u)^(n>>16u); n*=9u; n^=n>>4u; n*=0x27d4eb2du; n^=n>>15u;
+  float z=float(n&1023u)/511.5-1., a=float((n>>10u)&4095u)/4096.*6.2831853; return dot(vec3(sqrt(1.-z*z)*vec2(cos(a),sin(a)),z),d); }
+float v(vec3 p,int m,uint k){ ivec3 i=ivec3(floor(p)); vec3 g=fract(p), f=g*g*g*(g*(g*6.-15.)+10.); float c[8];
+  for(int j=0;j<8;j++){ ivec3 e=ivec3(j&1,(j>>1)&1,j>>2); c[j]=h(i+e,m,k,g-vec3(e)); }
+  return .5+.82*mix(mix(mix(c[0],c[1],f.x),mix(c[2],c[3],f.x),f.y),mix(mix(c[4],c[5],f.x),mix(c[6],c[7],f.x),f.y),f.z); }
+void main(){ vec3 p=vec3(gl_FragCoord.xy,uZ)/8.; float a=v(p,16,1u); o=vec4(a,a*.54+v(p*2.,32,2u)*.29+v(p*4.,64,3u)*.17,0,1); }
 </script>
 
 <!-- What the music is doing, and when to show it. Scored by tests/sync.mjs. -->
@@ -1002,7 +1035,7 @@ const SCENES = [
   { id: 's-zoom', name: 'Edge of Everything', dust: 350, pal: 2, back: true },
   { id: 's-ring', name: 'Vinyl Saturn',  dust: 700,  pal: 2 },
   { id: 's-star', name: 'Heart of a Star', dust: 900, pal: 3 },
-  { id: 's-web',  name: 'The Cosmic Web', dust: 0,  pal: 1, with: 'web', points: 3600 },
+  { id: 's-web',  name: 'The Cosmic Web', dust: 0,  pal: 1, with: 'web', points: 20000 },
   { id: 's-neb',  name: 'Storm Nebula',  dust: 1500, pal: 4 }
 ];
 const PALETTES = [
@@ -1024,8 +1057,9 @@ const FULL = HEAD + 'void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);g
 const src = id => $(id).textContent;
 const lazy = gl.getExtension('KHR_parallel_shader_compile');
 /* Hands the shaders to the driver without waiting for it. finish() waits, and reads the result. */
-function begun(vs, fs){
+function begun(vs, fs, keep){
   const p = gl.createProgram(), parts = [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].map(([type, s]) => { const o = gl.createShader(type); gl.shaderSource(o, s); gl.compileShader(o); gl.attachShader(p, o); return o; });
+  if (keep) gl.transformFeedbackVaryings(p, keep, gl.INTERLEAVED_ATTRIBS);
   gl.linkProgram(p); return { p, parts };
 }
 const done = b => !lazy || gl.getProgramParameter(b.p, lazy.COMPLETION_STATUS_KHR);
@@ -1045,12 +1079,35 @@ function prepare(s){
   if (s.with) s.begun.push(begun(HEAD + vertexCommon + src(s.with) + src(s.with + '-v'), HEAD + src(s.with + '-f')));
 }
 const ready = s => !!s.prog || !!s.begun && s.begun.every(done);
-function sceneProgram(s){ if (!s.prog) { prepare(s); const [a, b] = s.begun.map(finish); s.prog = a; s.pointProg = b; s.begun = null; } return s.prog; }
+function sceneProgram(s){ if (!s.prog) { prepare(s); const [a, b] = s.begun.map(finish); s.prog = a; s.pointProg = b; s.begun = null; if (s.with) placeGalaxies(s); prime(s); } return s.prog; }
+/* A driver often finishes compiling on first use. Make that first use invisible. */
+function prime(s){
+  size(tiny, 4, 4); gl.bindFramebuffer(gl.FRAMEBUFFER, tiny.fbo); gl.viewport(0, 0, 4, 4); gl.disable(gl.BLEND);
+  common(s.prog, 4, 4); gl.drawArrays(gl.TRIANGLES, 0, 3); if (s.pointProg) points(s, s.pointProg, s.points, 4, 4);
+}
+const galaxies = gl.createVertexArray();
+function placeGalaxies(s){
+  const P = finish(begun(HEAD + vertexCommon + src(s.with) + src(s.with + '-place'), HEAD + 'out vec4 o; void main(){ o=vec4(0); }', ['tPos', 'tRnd'])), buf = gl.createBuffer(), tf = gl.createTransformFeedback();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, s.points * 32, gl.STATIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  gl.useProgram(P.p); gl.uniform1i(P.u.uNoise, 1); bind(1, noiseTex, gl.TEXTURE_3D);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf); gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, buf); gl.enable(gl.RASTERIZER_DISCARD);
+  gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, s.points); gl.endTransformFeedback();
+  gl.disable(gl.RASTERIZER_DISCARD); gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null); gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null); gl.deleteTransformFeedback(tf);
+  gl.bindVertexArray(galaxies); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  for (const i of [0, 1]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16); }
+  gl.bindVertexArray(plain);
+}
+/* Stars and galaxies are drawn last, at the screen's own resolution, so they stay pin-sharp. */
+function points(s, P, n, w, h){
+  common(P, w, h); gl.uniform1f(P.u.uAspect, w / h); gl.uniform1f(P.u.uPx, Math.min(w, h)); gl.uniform1f(P.u.uAway ?? null, s.back ? -1 : 1);
+  if (P === s.pointProg) gl.bindVertexArray(galaxies);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArrays(gl.POINTS, 0, n); gl.disable(gl.BLEND); gl.bindVertexArray(plain);
+}
 const dustP = program(HEAD + vertexCommon + src('dust-v'), HEAD + src('dust-f'));
 const blurP = program(FULL, HEAD + 'uniform vec2 uP;' + src('blur-f'));
 const eyeP = program(FULL, HEAD + 'uniform sampler2D uT; out vec4 o; void main(){ o=vec4(textureLod(uT,vec2(.5),12.).rgb,.04); }');
 const postP = program(FULL, HEAD + src('post-f'));
-gl.bindVertexArray(gl.createVertexArray());
+const plain = gl.createVertexArray(); gl.bindVertexArray(plain);
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
 function params(target, filter, wrap){
@@ -1062,10 +1119,11 @@ gl.bindTexture(gl.TEXTURE_2D, histTex);
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, BANDS, HISTORY, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(BANDS * HISTORY));
 params(gl.TEXTURE_2D, gl.LINEAR, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 const noiseTex = gl.createTexture();
-{ const N = 32, d = new Uint8Array(N ** 3); let s = 1234567;
-  for (let i = 0; i < d.length; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; d[i] = s & 255; }
-  gl.bindTexture(gl.TEXTURE_3D, noiseTex); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, N, N, N, 0, gl.RED, gl.UNSIGNED_BYTE, d);
-  params(gl.TEXTURE_3D, gl.LINEAR, gl.REPEAT); }
+{ const N = 128, bake = program(FULL, HEAD + src('bake-f')), fb = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_3D, noiseTex); gl.texStorage3D(gl.TEXTURE_3D, 1, HDR ? gl.RG16F : gl.RG8, N, N, N); params(gl.TEXTURE_3D, gl.LINEAR, gl.REPEAT);
+  gl.useProgram(bake.p); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, N, N); gl.bindTexture(gl.TEXTURE_3D, null);
+  for (let z = 0; z < N; z++) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, noiseTex, 0, z); gl.uniform1f(bake.u.uZ, z + .5); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); }
 
 const target = () => ({ tex: gl.createTexture(), fbo: gl.createFramebuffer(), w: 0, h: 0 });
 function size(t, w, h){
@@ -1075,7 +1133,7 @@ function size(t, w, h){
   params(gl.TEXTURE_2D, gl.LINEAR, gl.CLAMP_TO_EDGE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
 }
-const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target(), eye = target();
+const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target(), eye = target(), tiny = target();
 const bind = (unit, tex, kind = gl.TEXTURE_2D) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, tex); };
 
 const view = {
@@ -1083,17 +1141,18 @@ const view = {
   colors: PALETTES[0].map(c => [...c]), auto: true, sceneAge: 0, kal: 0, kalOn: false,
   calm: store.get('calm') === '1' || (store.get('calm') === null && matchMedia('(prefers-reduced-motion:reduce)').matches),
   look: [0, 0], vel: [0, 0], idle: 9, time: 20, flow: 5, shocks: [1, 1, 1, 1], shockI: 0,
-  row: 0, rowT: 0, spin: 1, twist: 0, lastShock: 9, dropPal: 0, pixels: 300000, slow: 0, fast: 0, ceiling: 1500000, avg: 16
+  row: 0, rowT: 0, spin: 1, twist: 0, speed: .3, punch: 0, lastShock: 9, dropPal: 0, pixels: 500000, avg: 16
 };
-try { if (sessionStorage.getItem('sv-gentle')) { view.pixels = 60000; view.ceiling = 300000; } } catch {}   // the graphics chip gave up last time
+try { if (sessionStorage.getItem('sv-gentle')) view.pixels = 60000; } catch {}   // the graphics chip gave up last time
+try { const q = JSON.parse(store.get('quality') || '{}'); for (const s of SCENES) if (q[s.id]?.length === 2 && q[s.id][0] >= 50000) s.budget = q[s.id]; if (SCENES[0].budget && view.pixels > 60000) view.pixels = SCENES[0].budget[0]; } catch {}
 const rowBuf = new Uint8Array(BANDS);
 function shock(){ view.lastShock = 0; view.shocks[view.shockI] = 0; view.shockI = (view.shockI + 1) % 4; }
 
 /* Each scene starts its journey from the beginning and keeps the resolution it proved it can run at. */
 function arrive(){
   const v = view, old = SCENES[v.scene], s = SCENES[v.scene = v.want];
-  old.budget = [v.pixels, v.ceiling]; [v.pixels, v.ceiling] = s.budget ?? [Math.min(v.pixels, 420000), 1500000];
-  v.flow = 5; v.slow = v.fast = 0; v.avg = 17; captionFor(s);
+  old.budget = [v.pixels, pace.half]; [v.pixels, pace.half] = s.budget ?? [clamp(v.pixels, LOW, 700000), false]; pace.gpu = pace.late = pace.seen = pace.since = pace.wait = 0; pace.ceiling = HIGH;
+  v.flow = 5; captionFor(s);
 }
 /* A line of plain text that puts a size on what you are looking at. */
 const SPAN = [7.2, 12.95, 17.98, 20.98, 26.94];           // log10 of the view's width in metres: planet, solar system, 100 light-years, galaxy, observable universe
@@ -1123,15 +1182,17 @@ function go(i){
 function onDrop(){
   const v = view; if (v.calm) return; shock(); shock();
   if (v.auto && v.sceneAge > 12 && ready(SCENES[(v.want + 1) % SCENES.length])) { go(v.want + 1); arrive(); } else v.dropPal = v.dropPal ? 0 : 2;
-  v.warp = .95; v.warpDir = -1;
+  v.warp = .5; v.warpDir = -1;
 }
 
 function step(dt){
   const v = view, a = audio; a.update(dt);
   v.time += dt; v.sceneAge += dt; v.idle += dt;
-  // Motion comes from the music: a shove on every kick, near stillness without one, a leap on the drop.
-  const g = v.calm ? .4 : 1;
-  v.flow += dt * (.1 + .4 * a.level + g * (2.6 * a.kick * a.kick + 1.2 * a.tension + 4.2 * a.drop * a.drop + .5 * a.rush * a.level));
+  // Speed follows the energy of the music and glides between values. Jolting the camera on every kick
+  // looked like dropped frames, so kicks live in light, shape and shockwaves instead.
+  const g = v.calm ? .4 : 1, want = .2 + .55 * a.level + g * (.35 * a.kick + .9 * a.tension + 3.2 * a.drop * a.drop + .5 * a.rush * a.level);
+  v.speed += (want - v.speed) * (1 - Math.exp(-dt / (want > v.speed ? .16 : .45)));
+  v.flow += dt * v.speed; v.punch += (a.kick - v.punch) * (1 - Math.exp(-dt / (a.kick > v.punch ? .012 : .03)));
   v.lastShock += dt;
   if (a.hits.kick > .5 && v.lastShock > (v.calm ? .8 : .26)) shock();
   if (a.hits.snare) { v.spin = -v.spin; } v.twist = v.spin * a.snare * g;
@@ -1146,8 +1207,8 @@ function step(dt){
     bind(0, histTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, v.row, BANDS, 1, gl.RED, gl.UNSIGNED_BYTE, rowBuf);
   }
   // Scene change: accelerate, swap at full speed, slow down again.
-  if (v.warpDir > 0) { v.warp += dt * 2.2; if (v.warp >= 1) { v.warp = 1; arrive(); v.warpDir = -1; } }
-  else if (v.warpDir < 0) { v.warp -= dt * 1.3; if (v.warp <= 0) { v.warp = 0; v.warpDir = 0; } }
+  if (v.warpDir > 0) { v.warp += dt * 5; if (v.warp >= 1) { v.warp = 1; arrive(); v.warpDir = -1; } }
+  else if (v.warpDir < 0) { v.warp -= dt * 4.5; if (v.warp <= 0) { v.warp = 0; v.warpDir = 0; } }
   // On tour, scenes change on a kick, and wait if a build-up is under way: the drop will take the jump.
   if (v.auto && a.kind && a.tension < .15 && v.sceneAge > 40 && (a.hits.kick || v.sceneAge > 55)) go(v.want + 1);
 
@@ -1163,7 +1224,7 @@ function step(dt){
 
 function music(u){
   const a = audio, g = view.calm ? .3 : 1;
-  gl.uniform1f(u.uBeat, a.kick * g); gl.uniform1f(u.uGlow, a.glow * g); gl.uniform1f(u.uSnare, a.snare * g); gl.uniform1f(u.uHat, a.hat);
+  gl.uniform1f(u.uBeat, view.punch * g); gl.uniform1f(u.uGlow, a.glow * g); gl.uniform1f(u.uSnare, a.snare * g); gl.uniform1f(u.uHat, a.hat);
   gl.uniform1f(u.uDrop, a.drop * g); gl.uniform1f(u.uRush, a.rush); gl.uniform1f(u.uTension, a.tension);
 }
 function common(P, w, h){
@@ -1184,7 +1245,8 @@ function blur(from, to, dx, dy, cut){
   gl.uniform1f(blurP.u.uCut, cut); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 function draw(){
-  const v = view, dpr = Math.min(devicePixelRatio || 1, v.pixels > 260000 ? 2 : v.pixels > 130000 ? 1.5 : 1);   // the final pass shrinks on slow phones too
+  sceneProgram(SCENES[view.scene]);                      // may draw to its own targets, so it goes first
+  const v = view, dpr = Math.min(devicePixelRatio || 1, v.pixels > 200000 ? 2 : v.pixels > 110000 ? 1.5 : 1);   // the final pass shrinks on slow phones too
   const W = Math.max(2, Math.round(innerWidth * dpr)), H = Math.max(2, Math.round(innerHeight * dpr));
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   const k = Math.min(1, Math.sqrt(v.pixels / (W * H))), w = Math.max(2, Math.round(W * k)), h = Math.max(2, Math.round(H * k));
@@ -1194,10 +1256,8 @@ function draw(){
 
   gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, main.fbo); gl.viewport(0, 0, w, h);
   const s = SCENES[v.scene]; common(sceneProgram(s), w, h); gl.drawArrays(gl.TRIANGLES, 0, 3);
-  for (const [P, n] of [[s.dust && dustP, s.dust], [s.points && s.pointProg, s.points]]) if (P) {
-    common(P, w, h); gl.uniform1f(P.u.uAspect, w / h); gl.uniform1f(P.u.uPx, Math.min(w, h)); gl.uniform1f(P.u.uAway ?? null, s.back ? -1 : 1);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArrays(gl.POINTS, 0, n); gl.disable(gl.BLEND);
-  }
+  const crisp = [[s.dust && dustP, s.dust], [s.points && s.pointProg, s.points]].filter(x => x[0]), folded = v.kal > .01;
+  if (folded) for (const [P, n] of crisp) points(s, P, n, w, h);          // the kaleidoscope folds the stars too
   blur(main, g1b, 1, 0, .75); blur(g1b, g1, 0, 1, 0);
   blur(g1, g2b, 1.3, 0, 0); blur(g2b, g2, 0, 1.3, 0); blur(g2, g2b, 2.2, 0, 0); blur(g2b, g2, 0, 2.2, 0);
 
@@ -1211,22 +1271,55 @@ function draw(){
   gl.uniform1f(u.uTime, v.time); music(u); gl.uniform1f(u.uTwist, v.twist); gl.uniform1i(u.uAvg, 4); gl.uniform1f(u.uWarp, v.warp * v.warp * (3 - 2 * v.warp) * (v.calm ? .4 : 1));
   gl.uniform1f(u.uKal, v.kal); gl.uniform1f(u.uCalm, v.calm ? 1 : 0); gl.uniform4fv(u.uShock, v.shocks);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (!folded && v.warp < .3) for (const [P, n] of crisp) points(s, P, n, W, H);
 }
 
-/* Resolution follows the phone: drop when frames run late, climb back when there is headroom. */
+/* Pacing. An even rhythm matters more than a high number, so frames are shown on a fixed beat: every refresh on
+   a 60 Hz screen, every second one at 120. Resolution is set from how long the graphics chip really takes, with room
+   to spare. A scene that can't stay sharp at 60 a second runs at a steady 30 instead of turning to mush. */
+const LOW = 230000, HIGH = 1700000;
+const pace = { hz: 60, gaps: [], every: 1, half: false, count: 0, gpu: 0, late: 0, seen: 0, since: 0, timer: gl.getExtension('EXT_disjoint_timer_query_webgl2'), asked: [] };
+function clockIn(){
+  const P = pace, q = P.timer && P.asked.length < 4 ? gl.createQuery() : null; if (q) { gl.beginQuery(P.timer.TIME_ELAPSED_EXT, q); P.asked.push(q); } return q;
+}
+function readClock(){
+  const P = pace; if (!P.timer) return; const broken = gl.getParameter(P.timer.GPU_DISJOINT_EXT);
+  while (P.asked.length && gl.getQueryParameter(P.asked[0], gl.QUERY_RESULT_AVAILABLE)) { const q = P.asked.shift(), ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(q); if (!broken && ms > .05 && ms < 400) P.gpu += (ms - P.gpu) * (P.gpu ? .12 : 1); }
+}
+function refresh(gap){                                   // learn the screen's own rate from the shortest usual gap
+  const P = pace; if (gap > 4 && gap < 60) P.gaps.push(gap); if (P.gaps.length < 50) return;
+  const g = P.gaps.sort((a, b) => a - b)[12]; P.gaps = []; const hz = [60, 72, 90, 120, 144, 165].reduce((a, b) => Math.abs(1000 / g - b) < Math.abs(1000 / g - a) ? b : a);
+  if (1000 / g > 50) P.hz = hz; P.every = Math.max(1, Math.round(P.hz / 60 - .1));
+}
+const beatMs = () => 1000 / pace.hz * pace.every * (pace.half ? 2 : 1);
+function setPixels(x){ view.pixels = Math.round(clamp(x, 50000, HIGH)); pace.gpu = 0; pace.late = pace.seen = 0; pace.since = 0; remember(); }
+function remember(){ const s = SCENES[view.scene]; s.budget = [view.pixels, pace.half]; try { store.set('quality', JSON.stringify(Object.fromEntries(SCENES.filter(s => s.budget).map(s => [s.id, s.budget])))); } catch {} }
 function tune(ms){
-  const v = view; if (v.warp > 0) return; ms = Math.min(ms, 250);
-  v.avg += (ms - v.avg) * .06;
-  if (v.avg > 21) { v.slow += ms; v.fast = 0; } else if (v.avg < 17.6) { v.fast += ms; v.slow = 0; } else v.slow = v.fast = 0;
-  if (v.slow > 450) { v.ceiling = Math.max(80000, v.pixels * .86); v.pixels = Math.max(50000, v.pixels * (v.avg > 60 ? .5 : .74)); v.slow = 0; v.avg = 17; }
-  if (v.fast > 1800) { v.pixels = Math.min(v.ceiling, v.pixels * 1.18); v.fast = 0; }
+  const v = view, P = pace, room = beatMs(); if (v.warp > 0 || ms > 1000) return;
+  v.avg += (Math.min(ms, 250) - v.avg) * .06; P.since += ms; P.seen++; if (ms > room * 1.45) P.late++;
+  if (P.since < 700 || P.seen < 8) return;
+  const missed = P.late / P.seen, slow = P.gpu ? P.gpu > room * .8 : missed > .12, awful = missed > .5;
+  if (slow || awful) {
+    const k = clamp(P.gpu ? room * .58 / P.gpu : .7, .45, .85), next = v.pixels * k; P.ceiling = v.pixels * (P.gpu ? .9 : .8); P.wait = 0;
+    if (next < LOW && !P.half) { P.half = true; setPixels(Math.max(LOW, next * 1.7)); } else setPixels(next);
+    return;
+  }
+  if (P.since < 2600) return;
+  P.wait = (P.wait || 0) + P.since; if (P.wait > (P.gpu ? 45000 : 120000)) P.ceiling = HIGH;          // conditions change: try again now and then
+  const spare = P.gpu ? P.gpu < room * .42 : missed < .02, top = Math.min(P.ceiling || HIGH, HIGH);
+  if (spare && P.half && P.gpu && P.gpu * 1.15 < room * .29) { P.half = false; setPixels(v.pixels); }
+  else if (spare && v.pixels * 1.1 < top) setPixels(Math.min(top, v.pixels * (P.gpu ? clamp(room * .55 / P.gpu, 1.1, 1.5) : 1.2)));
+  P.late = P.seen = 0; P.since = 0;
 }
 
-let last = 0, running = true;
+let last = 0, tickAt = 0, running = true;
 function loop(now){
   if (!running) return; requestAnimationFrame(loop);
-  const ms = Math.max(1, now - last); last = now; tune(ms);
-  step(Math.min(ms, 60) / 1000); draw();
+  refresh(now - tickAt); tickAt = now;
+  const room = beatMs(), slot = 1000 / pace.hz; if (now - last < room - slot * .5) return;
+  const ms = Math.max(1, now - last); last = now; tune(ms); readClock();
+  step(Math.min(Math.max(1, Math.round(ms / slot)) * slot, 100) / 1000);            // whole refreshes only, so motion never jitters
+  const q = clockIn(); draw(); if (q) gl.endQuery(pace.timer.TIME_ELAPSED_EXT);
   if (audio.quiet > 7) { audio.quiet = -25; toast(quietHelp(), 7000); }
   syncPanel(); caption(); hideSoon();
 }
@@ -1340,7 +1433,7 @@ addEventListener('keydown', e => {
 });
 
 // Get the next scene ready while there is time to spare, so changing scenes never stalls the music.
-sceneProgram(SCENES[0]);
+sceneProgram(SCENES[0]); if (SCENES[0].budget) pace.half = SCENES[0].budget[1];
 function warmUp(){
   const near = SCENES.map((_, i) => SCENES[(view.want + i) % SCENES.length]), busy = near.find(s => s.begun), next = near.find(s => !s.prog);
   if (busy) { if (done(busy.begun[0]) && ready(busy)) sceneProgram(busy); }
@@ -1348,7 +1441,7 @@ function warmUp(){
   if (next) setTimeout(warmUp, 350);
 }
 setTimeout(warmUp, 1500);
-window.viz = { audio, view, step, draw, go, shock, SCENES, sceneProgram, arrive, caption, pause(){ running = false; } };
+window.viz = { audio, view, step, draw, go, shock, SCENES, pace, tune, refresh, beatMs, sceneProgram, arrive, caption, pause(){ running = false; } };
 requestAnimationFrame(t => { last = t; loop(t); });
 }
 </script>

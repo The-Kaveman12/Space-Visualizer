@@ -54,6 +54,10 @@ public final class MainActivity extends Activity {
         }
         output = new Output(this);
         output.start();
+        // An even 60 frames a second looks smoother than an uneven 90 or 120, and runs cooler.
+        WindowManager.LayoutParams pace = getWindow().getAttributes();
+        pace.preferredRefreshRate = 60;
+        getWindow().setAttributes(pace);
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         WebSettings s = web.getSettings();

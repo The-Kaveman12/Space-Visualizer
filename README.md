@@ -74,6 +74,6 @@ Drag to look around. Tap to send out a shockwave and show or hide the controls.
 
 ## How it works
 
-The visuals are all in `index.html`, and `android/` is a small shell that shows that page and feeds it sound. The spectrum is split into 64 pitch bands about 100 times a second. The `engine` script finds kicks, snares, hats, tempo, build-ups and drops, then releases each one when the listener should hear it. About two seconds of those bands are kept in a texture, which every scene's shader reads as shape and light. Resolution adjusts automatically to keep the frame rate smooth.
+The visuals are all in `index.html`, and `android/` is a small shell that shows that page and feeds it sound. The spectrum is split into 64 pitch bands about 100 times a second. The `engine` script finds kicks, snares, hats, tempo, build-ups and drops, then releases each one when the listener should hear it. About two seconds of those bands are kept in a texture, which every scene's shader reads as shape and light. Frames are shown on a fixed beat (60 a second, or a steady 30 if a scene is too heavy to stay sharp), and resolution is set from how long the graphics chip takes. Stars and galaxies are drawn separately at the screen's full resolution.
 
 To add a scene, write a `<script type="x-shader">` block that defines `vec3 scene(vec2 uv)`, then list it in `SCENES`. Each scene remembers the resolution your phone can handle for it.

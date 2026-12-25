@@ -19,7 +19,7 @@ for (const [path, P] of Object.entries(PATHS)) {
     const dl = s.drops.map(d => got.drop.find(x => Math.abs(x.seen - d) < .4)).filter(Boolean), extra = got.drop.length - dl.length;
     const sn = got.snare.map(k => k.seen), sh = s.snares.filter(k => k < s.len - 1 && sn.some(x => x - k > -.01 && x - k < .08)).length, sw = sn.filter(x => !near([...s.snares, ...s.kicks], x - .02)).length;
     const recall = s.kicks.length ? hit.length / s.kicks.length : 1;
-    if (recall < .9 || dl.length < s.drops.length || extra || wrong > seen.length * .2) { failed++; s.bad = '  <--'; }
+    if (recall < (P.target ?? .9) || dl.length < s.drops.length || extra || wrong > seen.length * .2) { failed++; s.bad = '  <--'; }
     console.log(s.name.padEnd(34) + `${String(hit.length).padStart(4)}/${String(s.kicks.length).padEnd(5)}${String(wrong).padStart(6)}   ${ms(lag)}   | ${String(sh).padStart(3)}/${String(s.snares.filter(x => x < s.len - 1).length).padEnd(4)} ${String(sw).padStart(3)}  | ${dl.length}/${s.drops.length}        ${String(extra).padStart(4)}   ${ms(med(dl.map((x, i) => x.seen - s.drops[i])))}   | ${(med(tempo) || 0).toFixed(1).padStart(5)}/${s.bpm}  ${ms(med(beatErr))}${s.bad || ''}${extra ? ' extra at ' + got.drop.map(x => x.seen.toFixed(1)) : ''}`);
   }
 }

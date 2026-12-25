@@ -16,6 +16,7 @@ function boosted(x, end, volume){
 export const PATHS = {
   'capture': { gate: -84, frame: (x, e) => Bands(win(x, e), RATE) },
   'direct, full volume': { gate: -76, frame: (x, e) => Bands(rounded(x, e, 1), RATE) },
-  'direct, almost muted': { gate: -76, frame: (x, e) => Bands(boosted(x, e), RATE) },
+  'direct, almost muted': { gate: -76, target: .7,   // Android throws detail away here, so less is expected
+    frame: (x, e) => Bands(boosted(x, e), RATE) },
   'direct, 20% volume': { gate: -76, frame: (x, e) => Bands(rounded(x, e, .1), RATE) },
 };

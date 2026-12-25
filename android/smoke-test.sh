@@ -43,6 +43,7 @@ adb shell "timeout 12 stagefright -a -o '$SONG'" 2>&1 | tail -5 || true
 adb exec-out screencap -p > smoke/2-listening.png
 adb logcat -d > smoke/logcat.txt
 echo "--- app log"; app_log | cut -c1-300 | tail -60
+app_log | grep -q "output delay" || echo "::warning::Output delay was not measured"
 echo "--- front window"; adb shell dumpsys window | grep -E 'mCurrentFocus|cur=' | head -5 || true
 
 adb shell pidof $PKG > /dev/null || { echo "::error::The app is not running"; exit 1; }

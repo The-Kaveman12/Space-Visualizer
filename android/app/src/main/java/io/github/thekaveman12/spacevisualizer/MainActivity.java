@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
     private Runnable granted, denied;
     private ValueCallback<Uri[]> files;
     private boolean direct;
+    private Output output;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override protected void onCreate(Bundle state) {
@@ -51,6 +52,8 @@ public final class MainActivity extends Activity {
             p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(p);
         }
+        output = new Output(this);
+        output.start();
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         WebSettings s = web.getSettings();
@@ -69,7 +72,8 @@ public final class MainActivity extends Activity {
 
     /** Methods the page can call. They arrive on a background thread. */
     private final class Bridge {
-        @JavascriptInterface public String bands() { return AudioTap.bands(); }
+        @JavascriptInterface public String frames() { return AudioTap.frames(); }
+        @JavascriptInterface public String route() { return output.json(); }
         @JavascriptInterface public boolean playing() { return getSystemService(AudioManager.class).isMusicActive(); }
         @JavascriptInterface public void stop() { runOnUiThread(MainActivity.this::stopListening); }
         @JavascriptInterface public void start(String how) {
@@ -189,6 +193,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         stopListening();
+        output.stop();
         CaptureService.listener = null;
         web.destroy();
         super.onDestroy();

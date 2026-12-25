@@ -2,18 +2,36 @@ package io.github.thekaveman12.spacevisualizer;
 
 import android.annotation.SuppressLint;
 import android.media.AudioRecord;
+import android.media.AudioTimestamp;
 import android.media.audiofx.Visualizer;
 import android.util.Log;
+import java.util.ArrayDeque;
 
 /** Reads the phone's own sound output and keeps the latest spectrum ready for the page. */
 final class AudioTap {
     private static final String TAG = "SpaceVisualizer";
-    private static volatile String latest = "";
+    private static final String SILENCE = String.valueOf(new char[Spectrum.BANDS]).replace('\0', '\1');
+    private static final ArrayDeque<Frame> queue = new ArrayDeque<>();
     private static Worker worker;
 
     private AudioTap() {}
 
-    static String bands() { return latest; }
+    private static final class Frame {
+        final long at;
+        final String bands;
+        Frame(long at, String bands) { this.at = at; this.bands = bands; }
+    }
+
+    /** Everything heard since the last call: for each slice, its age in ms (+1), then its 64 bands. */
+    static String frames() {
+        synchronized (queue) {
+            StringBuilder out = new StringBuilder(queue.size() * 65);
+            long now = System.nanoTime();
+            for (Frame f : queue) out.append((char) Math.max(1, Math.min(5000, (now - f.at) / 1000000 + 1))).append(f.bands);
+            queue.clear();
+            return out.toString();
+        }
+    }
 
     /** Android's own visualizer on session 0: the mix of everything that is playing. */
     static synchronized boolean startDirect() {
@@ -24,7 +42,9 @@ final class AudioTap {
             v.setEnabled(false);
             int size = Math.min(Spectrum.SIZE, Visualizer.getCaptureSizeRange()[1]);
             v.setCaptureSize(size);
-            v.setScalingMode(Visualizer.SCALING_MODE_NORMALIZED);
+            // "Normalized" scales every few milliseconds to its own peak, which flattens beats and drops.
+            v.setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED);
+            v.setMeasurementMode(Visualizer.MEASUREMENT_MODE_PEAK_RMS);
             if (v.setEnabled(true) != Visualizer.SUCCESS) throw new IllegalStateException("could not enable");
             run(new DirectWorker(v, size));
             Log.i(TAG, "direct listening started, " + size + " samples");
@@ -54,10 +74,12 @@ final class AudioTap {
     static synchronized void stop() {
         if (worker != null) worker.finish();
         worker = null;
-        latest = "";
+        synchronized (queue) { queue.clear(); }
     }
 
     private static void run(Worker w) { worker = w; w.start(); }
+
+    private static final int WINDOW = 1024;
 
     private abstract static class Worker extends Thread {
         final Spectrum spectrum = new Spectrum();
@@ -78,10 +100,14 @@ final class AudioTap {
                 close();
             }
         }
-        void publish(int n, float rate, boolean sound) {
+        void publish(int n, float rate, boolean sound, long at) {
             if (sound && !heard) { heard = true; Log.i(TAG, "hearing audio"); }
-            String s = sound ? spectrum.bands(samples, n, rate) : "";
-            if (running) latest = s;
+            Frame f = new Frame(at, sound ? spectrum.bands(samples, n, rate) : SILENCE);
+            synchronized (queue) {
+                if (!running) return;
+                queue.add(f);
+                if (queue.size() > 60) queue.poll();
+            }
         }
         void finish() {
             running = false;
@@ -97,25 +123,49 @@ final class AudioTap {
 
         DirectWorker(Visualizer v, int size) { this.v = v; wave = new byte[size]; rate = v.getSamplingRate() / 1000f; }
 
+        private final Visualizer.MeasurementPeakRms level = new Visualizer.MeasurementPeakRms();
+        private boolean boosted;
+        private int loudest = 127, ticks;
+
         @Override boolean step() throws InterruptedException {
+            long at = System.nanoTime();
             if (v.getWaveForm(wave) == Visualizer.SUCCESS) {
-                boolean sound = false;
-                for (int i = 0; i < wave.length; i++) {
-                    int s = (wave[i] & 255) - 128;
-                    samples[i] = s / 128f;
-                    if (s > 1 || s < -1) sound = true;
-                }
-                publish(wave.length, rate, sound);
+                int peak = 0;
+                for (byte b : wave) peak = Math.max(peak, Math.abs((b & 255) - 128));
+                float gain = 1 / 128f;
+                if (boosted && peak > 0 && v.getMeasurementPeakRms(level) == Visualizer.SUCCESS)
+                    gain = (float) Math.pow(10, Math.max(-9600, level.mPeak) / 2000.0) / peak; // put the real loudness back
+                for (int i = 0; i < wave.length; i++) samples[i] = ((wave[i] & 255) - 128) * gain;
+                publish(wave.length, rate, peak > (boosted ? 1 : 0), at);
+                adapt(peak);
             }
-            sleep(14);
+            sleep(Math.max(1, 9 - (System.nanoTime() - at) / 1000000));
             return true;
+        }
+
+        /** Very low volume leaves only a few steps of detail. Then borrow Android's boost and undo its scaling. */
+        private void adapt(int peak) {
+            loudest = Math.max(peak, loudest);
+            if (++ticks < 300) return;
+            ticks = 0;
+            if (!boosted && loudest > 0 && loudest < 5) setBoost(true);
+            else if (boosted && level.mPeak > -2400) setBoost(false);
+            loudest = 0;
+        }
+        private void setBoost(boolean on) {
+            boosted = on;
+            v.setScalingMode(on ? Visualizer.SCALING_MODE_NORMALIZED : Visualizer.SCALING_MODE_AS_PLAYED);
+            Log.i(TAG, "quiet boost " + on);
         }
         @Override void close() { try { v.setEnabled(false); } catch (RuntimeException ignored) { } v.release(); }
     }
 
     private static final class CaptureWorker extends Worker {
         private final AudioRecord record;
-        private final short[] chunk = new short[768];
+        private final short[] chunk = new short[480]; // 10 ms
+        private final AudioTimestamp stamp = new AudioTimestamp();
+        private final float[] recent = new float[WINDOW];
+        private long total;
 
         CaptureWorker(AudioRecord record) { this.record = record; }
 
@@ -123,11 +173,19 @@ final class AudioTap {
         @Override boolean step() {
             int n = record.read(chunk, 0, chunk.length);
             if (n < 0) return false;
-            System.arraycopy(samples, n, samples, 0, samples.length - n);
-            for (int i = 0; i < n; i++) samples[samples.length - n + i] = chunk[i] / 32768f;
+            long at = System.nanoTime();
+            total += n;
+            // When were these samples really played into the mix? Falls back to "just now".
+            if (record.getTimestamp(stamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
+                long real = stamp.nanoTime + (total - stamp.framePosition) * 1000000000L / record.getSampleRate();
+                if (real < at && at - real < 300000000L) at = real;
+            }
+            System.arraycopy(recent, n, recent, 0, WINDOW - n);
+            for (int i = 0; i < n; i++) recent[WINDOW - n + i] = chunk[i] / 32768f;
             float peak = 0;
-            for (float s : samples) peak = Math.max(peak, Math.abs(s));
-            publish(samples.length, record.getSampleRate(), peak > .0002f);
+            for (float x : recent) peak = Math.max(peak, Math.abs(x));
+            System.arraycopy(recent, 0, samples, 0, WINDOW);
+            publish(WINDOW, record.getSampleRate(), peak > .0002f, at);
             return true;
         }
         @Override void close() { try { record.stop(); } catch (RuntimeException ignored) { } record.release(); }

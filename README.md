@@ -30,6 +30,15 @@ Android puts all three behind the microphone permission. Sound is analyzed on th
 
 **Signing key:** `android/sideload.keystore` and its password are in this repository on purpose, so each version installs over the last. Anyone who can read the repository can sign an app with it. Only install builds from your own releases, and use a private key if you ever publish to a store.
 
+## Staying in sync
+
+Every part of the music has its own reaction: kicks punch the camera in and send out a shockwave, snares twist the view, and hi-hats make the stars sparkle. Build-ups drain the colour and close in. A drop blows it open into a new scene.
+
+- **Bluetooth:** wireless headphones play sound late, often by 100 to 300 ms. Tap the screen, choose **Sync** and tap along with the beat you hear. The app works out the delay and remembers it for that device. You can also drag the Timing slider.
+- **Phone speaker and wired:** steady beats are predicted from the tempo, to cancel the time a frame takes to reach the screen.
+
+`node tests/sync.mjs` scores this against original test songs with known beats and drops. The build runs it and won't publish if timing gets worse.
+
 ## Web version
 
 The microphone only works on a secure (`https`) page or on `localhost`, so opening the file directly isn't enough for live listening.
@@ -63,6 +72,6 @@ Drag to look around. Tap to send out a shockwave and show or hide the controls.
 
 ## How it works
 
-The visuals are all in `index.html`, and `android/` is a small shell that shows that page and feeds it sound. The spectrum is split into 64 pitch bands, each scaled to its own recent range so that a small phone speaker still gives full movement. About two seconds of those bands are kept in a texture, which every scene's shader reads as shape and light. Resolution adjusts automatically to keep the frame rate smooth.
+The visuals are all in `index.html`, and `android/` is a small shell that shows that page and feeds it sound. The spectrum is split into 64 pitch bands about 100 times a second. The `engine` script finds kicks, snares, hats, tempo, build-ups and drops, then releases each one when the listener should hear it. About two seconds of those bands are kept in a texture, which every scene's shader reads as shape and light. Resolution adjusts automatically to keep the frame rate smooth.
 
 To add a scene, write a `<script type="x-shader">` block that defines `vec3 scene(vec2 uv)`, then list it in `SCENES`.

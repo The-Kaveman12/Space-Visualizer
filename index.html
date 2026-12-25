@@ -44,6 +44,9 @@ h1{font-size:clamp(38px,11vw,56px);line-height:1;font-weight:700;letter-spacing:
 .tog{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px auto 10px}
 .tog button{background:#ffffff1a;font-size:14px;font-weight:600;padding:0 4px}
 .tog button[aria-pressed=true]{background:var(--ink);color:#111}
+#syncbox{padding:4px 0 2px}#syncbox small{display:block;color:var(--dim);font-size:13px;min-height:19px}
+#tapbeat{width:100%;min-height:72px;font-weight:700;background:rgba(255,178,122,calc(.16 + .8*var(--k,0)));touch-action:none;user-select:none;-webkit-user-select:none}
+output{min-width:62px;text-align:end;font-variant-numeric:tabular-nums;color:var(--ink)}
 label{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--dim)}
 input[type=range]{flex:1;min-width:0;height:44px;accent-color:var(--hot)}
 #toast{position:fixed;top:max(20px,4vh);left:50%;translate:-50% 0;width:max-content;max-width:calc(100vw - 40px);
@@ -82,7 +85,13 @@ input[type=range]{flex:1;min-width:0;height:44px;accent-color:var(--hot)}
     <button id="auto" aria-pressed="true">Auto-tour</button>
     <button id="calm" aria-pressed="false">Calm</button>
     <button id="full">Full screen</button>
+    <button id="sync" aria-expanded="false">Sync</button>
     <button id="source">Change music</button>
+  </div>
+  <div id="syncbox" hidden>
+    <button id="tapbeat">Tap here on each beat you hear</button>
+    <label for="offset">Timing <input id="offset" type="range" min="-200" max="600" step="5"> <output id="offsetval"></output></label>
+    <small id="syncinfo"></small>
   </div>
   <div><label for="sens">Sensitivity <input id="sens" type="range" min="-18" max="18" value="0" step="1"></label></div>
 </section>
@@ -96,7 +105,9 @@ input[type=range]{flex:1;min-width:0;height:44px;accent-color:var(--hot)}
      ===================================================================== -->
 <script type="x-shader" id="common">
 uniform vec2 uRes, uLook;
-uniform float uTime, uFlow, uBass, uMid, uTreb, uLevel, uBeat, uHead;
+uniform float uTime, uFlow, uBass, uMid, uTreb, uLevel, uHead;
+uniform float uBeat, uGlow, uSnare, uHat;   // kick (movement), kick (light), snare, hi-hat: 1 on the hit, then fading
+uniform float uDrop, uRush, uTension;       // the drop itself, the high after it, the build-up before it
 uniform vec3 uA, uB, uC;
 uniform vec4 uShock;            // progress 0..1 of the last four beats
 uniform sampler2D uHist;
@@ -126,7 +137,7 @@ float starLayer(vec3 d,float n,float keep){
   vec3 p=d*n, id=floor(p), h=hash3(id);
   if(h.x>keep) return 0.;
   float r=length(fract(p)-.5-(h.yzx-.5)*.6);
-  float tw=.55+1.8*hist(h.y,0.);
+  float tw=.45+1.2*hist(h.y,0.)+2.2*uHat*step(.5,h.z);
   return pow(max(0.,1.-r*4.5),3.)*tw*(.4+h.z);
 }
 vec3 sky(vec3 d){
@@ -158,13 +169,13 @@ vec4 disc(vec3 h,vec3 v){
   vec3 vel=normalize(vec3(-h.z,0.,h.x));
   float dop=pow(1./(1.+.62/sqrt(r*.5)*dot(vel,normalize(v))),2.4);
   vec3 c=mix(vec3(1.,.86,.66),pal(k*.62+.02),smoothstep(-.08,.22,k));
-  float e=(.22+.7*uBass*(1.-k)+2.6*s*s)*(1./(.4+k*2.2));
-  for(int i=0;i<4;i++){ float g=uShock[i]; e+=2.4*exp(-pow((r-2.-g*7.)*2.6,2.))*(1.-g); }
+  float e=(.16+(.5*uBass+1.5*uGlow)*(1.-k)*(1.-k)+2.8*s*s)*(1./(.4+k*2.2));
+  for(int i=0;i<4;i++){ float g=uShock[i]; e+=3.6*exp(-pow((r-2.-g*7.)*2.2,2.))*(1.-g); }
   return vec4(c*e*d*dop,clamp(d*1.15,0.,.94));
 }
 vec3 scene(vec2 uv){
   vec3 ro,p,v;
-  orbit(uv,11.5-.35*uBeat,uTime*.045,.2+.1*sin(uTime*.07),.42+.12*sin(uTime*.05),1.42,ro,v);
+  orbit(uv,12.-1.3*uBeat-1.2*uRush+1.6*uTension,uTime*.045,.2+.1*sin(uTime*.07),.42+.12*sin(uTime*.05),1.42,ro,v);
   p=ro+v*(2.+.25*hash(gl_FragCoord.xy+fract(uTime)*61.));
   vec3 L=cross(p,v), col=vec3(0); float h2=dot(L,L), T=1., near=99.; bool fell=false;
   for(int i=0;i<105;i++){
@@ -177,12 +188,12 @@ vec3 scene(vec2 uv){
     vec3 q=p+v*dt;
     float jw=.16+.05*y;                      // polar jets carry bass pulses
     float jet=exp(-rho*rho/(jw*jw))*smoothstep(.9,1.8,y)*exp(-y*.22);
-    float js=hist(.06,y*.075); col+=T*mix(uC,vec3(1),.25)*jet*dt*(.12+2.8*js*js);
+    float js=hist(.06,y*.075); col+=T*mix(uC,vec3(1),.25)*jet*dt*(.05+2.2*js*js+2.2*uSnare);
     if(q.y*p.y<0.){ vec4 d=disc(mix(p,q,p.y/(p.y-q.y)),v); col+=T*d.rgb; T*=1.-d.a; }
     p=q;
   }
   if(!fell) col+=T*sky(normalize(v));
-  col+=T*uB*exp(-pow((near-1.5)*7.,2.))*(.25+.9*uTreb)*(fell?.0:1.);
+  col+=T*uB*exp(-pow((near-1.5)*7.,2.))*(.2+1.6*uHat+.5*uTreb)*(fell?.0:1.);
   return col;
 }
 </script>
@@ -191,11 +202,11 @@ vec3 scene(vec2 uv){
 // A bending tunnel whose wall is the song itself: around = pitch, ahead = the past.
 vec2 path(float z){ return vec2(sin(z*.09)*1.9+sin(z*.037)*1.4,cos(z*.071)*1.6); }
 vec3 scene(vec2 uv){
-  float z0=uFlow*5.;
+  float z0=uFlow*4.;
   vec3 ro=vec3(path(z0),z0), f=normalize(vec3(path(z0+4.),z0+4.)-ro);
   vec3 r=normalize(cross(vec3(0,1,0),f)), u=cross(f,r);
   uv*=rot(uFlow*.09);
-  vec3 rd=normalize(f*(1.05-.12*uBeat)+r*uv.x+u*uv.y);
+  vec3 rd=normalize(f*(1.18-.44*uBeat+.35*uTension-.25*uDrop)+r*uv.x+u*uv.y);
   rd.xz*=rot(uLook.x); rd.yz*=rot(uLook.y);
   float t=.15+.25*hash(gl_FragCoord.xy+fract(uTime)*17.), glow=0.; vec3 col=vec3(0), gc=vec3(0); bool hit=false;
   float a=0.,h=0.,zc=0.,ac=0.; vec3 p;
@@ -218,17 +229,17 @@ vec3 scene(vec2 uv){
     float box=e.x*e.y;
     vec3 base=pal(mir(ac)*.55+zc*.012);
     float n=fbm(vec3(cos(a)*3.,sin(a)*3.,p.z*.6));
-    vec3 c=base*(.03+.22*n*n+2.*h*h*h)*box+base*(1.-box)*(.02+.12*h);
-    for(int i=0;i<4;i++){ float g=uShock[i]; c+=mix(base,vec3(1),.5)*1.8*exp(-pow((p.z-z0-g*46.)*.55,2.))*(1.-g); }
+    vec3 c=base*(.02+.2*n*n+2.2*h*h*h+.35*uSnare*step(.6,hash(vec2(ac*9.,zc))))*box+base*(1.-box)*(.02+.12*h);
+    for(int i=0;i<4;i++){ float g=uShock[i]; c+=mix(base,vec3(1),.35)*1.5*smoothstep(0.,.12,g)*exp(-pow((p.z-z0-3.-g*44.)*.5,2.))*(1.-g); }
     col+=c*exp(-t*.045);
   }
-  col+=mix(uB,vec3(1),.45)*(1.-exp(-t*t*.0006))*(.25+.9*uBass);   // light at the far end
+  col+=mix(uB,vec3(1),.45)*(1.-exp(-t*t*.0006))*(.14+.3*uBass+.45*uGlow+.35*uTension);   // light at the far end
   float R=length(uv), an=atan(uv.y,uv.x)/TAU+.5;                    // star streaks
   for(int i=0;i<3;i++){
     float N=46.+37.*float(i), id=floor(an*N), rn=hash(vec2(id,float(i)*7.+1.));
     float s=fract((.4+rn)/(R+.03)*.35+uFlow*(.7+rn)+rn*9.);
     float w=smoothstep(.5,.1,abs(fract(an*N)-.5));
-    col+=vec3(1.,.95,.9)*w*smoothstep(.86,1.,s)*step(rn,.42)*smoothstep(.05,.7,R)*(.25+1.5*hist(rn*2.,0.));
+    col+=vec3(1.,.95,.9)*w*smoothstep(.86,1.,s)*step(rn,.42)*smoothstep(.05,.7,R)*(.2+1.1*hist(rn*2.,0.)+1.6*uHat);
   }
   return col;
 }
@@ -242,21 +253,21 @@ vec3 moon(vec3 ro,vec3 rd,vec3 c,float r,vec3 tint,inout float tmin,vec3 col){
   float t=-b-sqrt(d); if(t<0.||t>tmin) return col;
   tmin=t; vec3 n=(o+rd*t)/r, l=normalize(-c);
   float k=max(0.,dot(n,l)), rim=pow(1.-max(0.,dot(n,-rd)),3.);
-  return tint*(k*(.5+.8*fbm(n*3.+c.y*9.))*(1.1+1.4*uBass)+rim*k*.8)+.012;
+  return tint*(k*(.5+.8*fbm(n*3.+c.y*9.))*(.7+.4*uBass+1.8*uGlow)+rim*k*.8)+.012;
 }
 vec3 scene(vec2 uv){
   vec3 ro,rd; float roll=.2*sin(uTime*.06);
   orbit(uv,4.7,uTime*.06,.12+.15*sin(uTime*.05),roll,1.5,ro,rd);
-  float R=1.2+.1*uBass+.05*uBeat, tca=-dot(ro,rd), b=length(ro+rd*tca), x=max(0.,(b-R)/R), ts=1e3;
+  float R=1.08+.08*uBass+.24*uBeat-.3*uTension+.2*uDrop, tca=-dot(ro,rd), b=length(ro+rd*tca), x=max(0.,(b-R)/R), ts=1e3;
   vec3 col=sky(rd)*(.35+.65*smoothstep(.1,1.2,x));
   float a=atan(uv.y,uv.x); vec2 ca=vec2(cos(a),sin(a));
   float s=hist(mir(a+1.57+uTime*.03),x*.22);
   float fl=noise(vec3(ca*3.2,x*1.3-uFlow*1.1)), fi=noise(vec3(ca*11.,x*1.1-uFlow*1.9+20.));
   float reach=5.2-3.6*s;
   float cor=exp(-x*reach)*(.2+2.6*s*s)*(.35+1.5*fl*fl+1.3*fi*fi);
-  float ray=pow(noise(vec3(ca*7.,uFlow*.35)),4.)*exp(-x*1.1)*(.5+2.5*uTreb);
+  float ray=pow(noise(vec3(ca*7.,uFlow*.35)),4.)*exp(-x*1.1)*(.3+1.2*uTreb+4.*uSnare);
   vec3 cc=mix(mix(vec3(1.,.92,.78),uA,.35),pal(.05+x*.38),smoothstep(0.,.7,x));
-  col+=cc*(cor*1.15+ray*.6+.05/(x*3.+.09)*(.5+.8*uLevel));
+  col+=cc*(cor*(.8+1.1*uGlow)+ray*.6+.05/(x*3.+.09)*(.5+.8*uLevel));
   for(int i=0;i<4;i++){ float g=uShock[i]; col+=pal(.3+g*.5)*.8*exp(-pow((x-g*2.6)*(9.-5.*g),2.))*(1.-g)*(1.-g)*(.4+fl); }
   if(b<R){
     ts=tca-sqrt(R*R-b*b); vec3 n=(ro+rd*ts)/R;
@@ -271,7 +282,7 @@ vec3 scene(vec2 uv){
     c=mix(c,vec3(1.,.8,.45)*1.2,smoothstep(.54,.82,f+.12*uBass));
     c*=.65+.7*g; c+=pal(band*.5)*(e*e*1.7+vein*(.15+1.6*e*e));
     c*=.45+.75*mu; c+=uA*pow(1.-mu,3.)*1.7;
-    col=c*(.75+.55*uBass);
+    col=c*(.5+.25*uBass+.95*uGlow);
   }
   float tm=ts;
   for(int i=0;i<3;i++){
@@ -288,7 +299,7 @@ vec3 scene(vec2 uv){
 const int SL=20; const float R0=2.15, R1=4.5, PR=1.6;
 vec3 scene(vec2 uv){
   vec3 ro,rd, L=normalize(vec3(.75,.42,.35));
-  orbit(uv,8.6,uTime*.05,.42+.12*sin(uTime*.08),-.4+.1*sin(uTime*.045),1.62,ro,rd);
+  orbit(uv,8.9-.9*uBeat+1.2*uTension-.6*uRush,uTime*.05,.42+.12*sin(uTime*.08),-.4+.1*sin(uTime*.045),1.62,ro,rd);
   vec3 col=sky(rd); float tp=1e3, b=dot(ro,rd), d=b*b-dot(ro,ro)+PR*PR, rim=0.;
   float cl=length(ro-rd*b);
   if(d>0.&&b<0.){
@@ -301,13 +312,13 @@ vec3 scene(vec2 uv){
     vec3 hp=ro+rd*tp; float tl=-hp.y/L.y, hr=length(hp.xz+L.xz*tl);
     float sh=tl>0.?smoothstep(R0,R0+.2,hr)*smoothstep(R1,R1-.3,hr)*.55:0.;
     float e=hist(clamp(abs(lat)*.33,0.,1.),0.);
-    col=c*day*(1.-sh)*1.15;
-    col+=pal(.55+abs(lat)*.12)*e*e*(1.-day)*(.3+1.6*tb*tb*2.);          // storms on the night side
+    col=c*day*(1.-sh)*(.85+.8*uGlow);
+    col+=pal(.55+abs(lat)*.12)*(e*e+.8*uSnare)*(1.-day)*(.3+3.2*tb*tb);          // storms on the night side
     float au=smoothstep(.62,.8,abs(n.y))*smoothstep(1.,.84,abs(n.y));
-    col+=uC*au*pow(noise(vec3(m.xz*7.,uFlow*.8)),2.)*(.3+5.*uTreb);     // aurora
+    col+=uC*au*pow(noise(vec3(m.xz*7.,uFlow*.8)),2.)*(.2+2.5*uTreb+7.*uHat);     // aurora
     col+=mix(uB,vec3(1),.3)*pow(1.-max(0.,dot(n,-rd)),3.2)*(.15+day*1.3);
   }else col+=uB*exp(-(cl-PR)*7.)*.55*(b<0.?1.:0.);
-  vec3 acc=vec3(0); float T=1., H=.8, dir=sign(ro.y);
+  vec3 acc=vec3(0); float T=1., H=.62+.42*uBeat+.35*uDrop, dir=sign(ro.y);
   for(int i=0;i<=SL;i++){
     float y=dir*H*(1.-2.*float(i)/float(SL)), t=(y-ro.y)/rd.y;
     if(t<0.) continue;
@@ -339,22 +350,22 @@ vec3 scene(vec2 uv){
 // Volumetric clouds with lightning on the beat.
 vec3 scene(vec2 uv){
   uv*=rot(.15*sin(uTime*.05)+uFlow*.02);
-  vec3 ro=vec3(sin(uFlow*.12)*2.,cos(uFlow*.09)*1.5,uFlow*1.15), rd=normalize(vec3(uv,1.25-.1*uBeat));
+  vec3 ro=vec3(sin(uFlow*.12)*2.,cos(uFlow*.09)*1.5,uFlow*1.15), rd=normalize(vec3(uv,1.3-.3*uBeat+.4*uTension-.3*uDrop));
   rd.xz*=rot(uLook.x+.25*sin(uTime*.06)); rd.yz*=rot(uLook.y);
   float t=.4+.35*hash(gl_FragCoord.xy+fract(uTime)*43.), T=1.; vec3 col=vec3(0), Ld=normalize(vec3(.5,.7,.3));
   for(int i=0;i<46;i++){
     vec3 p=ro+rd*t; float big=noise(p*.33+4.), st=.2+t*.022;
     float n=big*.62+noise(p*.9)*.3+noise(p*2.4)*.14+noise(p*5.7)*.06;
-    float d=smoothstep(.57,.9,n+.05*uBass)*smoothstep(.3,1.6,t);
+    float d=smoothstep(.6,.92,n+.05*uBass)*smoothstep(.3,1.6,t);
     if(d>.005){
       float n2=noise((p+Ld*.7)*.33+4.)*.62+noise((p+Ld*.7)*.9)*.3+.1;
       float lit=clamp(.55+(n-n2)*3.2,0.,1.6);
       float f=clamp((big-.3)*2.,0.,1.), s=hist(f,t*.05);
       vec3 c=pal(big*1.35+.1+p.z*.012);
-      vec3 e=c*(.04+.42*lit*lit)+pal(big*1.35+.35)*s*s*1.5*(1.-.4*d);
+      vec3 e=c*(.03+(.26+.6*uGlow)*lit*lit+.25*uSnare*(1.-lit*.6))+pal(big*1.35+.35)*s*s*1.5*(1.-.4*d);
       for(int k=0;k<4;k++){
         float g=uShock[k], a=float(k)*2.4+1.; vec3 fp=ro+vec3(cos(a)*1.6,sin(a)*1.5,3.6+float(k)*1.1);
-        e+=mix(c,vec3(1),.55)*(1.-g)*(1.-g)*step(g,.999)*2.2/(1.+5.*dot(p-fp,p-fp));
+        e+=mix(c,vec3(1),.55)*(1.-g)*(1.-g)*step(g,.999)*3.2/(1.+5.*dot(p-fp,p-fp));
       }
       float al=1.-exp(-d*st*2.6);
       col+=T*al*e*exp(-t*.05); T*=1.-al; if(T<.03) break;
@@ -393,7 +404,7 @@ void main(){
 }
 </script>
 <script type="x-shader" id="post-f">
-uniform sampler2D uT,uG1,uG2; uniform vec2 uRes; uniform float uTime,uBeat,uWarp,uKal,uCalm; uniform vec4 uShock; out vec4 o;
+uniform sampler2D uT,uG1,uG2; uniform vec2 uRes; uniform float uTime,uBeat,uGlow,uSnare,uDrop,uRush,uTension,uTwist,uWarp,uKal,uCalm; uniform sampler2D uAvg; uniform vec4 uShock; out vec4 o;
 vec2 fit; float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
 vec2 st(vec2 q){ return q/fit*.5+.5; }
 vec3 smp(vec2 q){ vec2 p=st(q); return texture(uT,p).rgb+texture(uG1,p).rgb*.32+texture(uG2,p).rgb*.38; }
@@ -401,19 +412,227 @@ void main(){
   fit=uRes/min(uRes.x,uRes.y); vec2 q=(gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y);
   if(uKal>.001){ float r=length(q),a=atan(q.y,q.x)+uTime*.06,s=3.14159265/3.; a=abs(mod(a,s)-s*.5)-uTime*.03;
     vec2 k=vec2(cos(a),sin(a))*r; k=abs(mod(k+fit,4.*fit)-2.*fit)-fit; q=mix(q,k,uKal); }
+  // Kick punches in, snare twists, a build-up closes in and trembles, a drop blows it open.
+  q*=1.-.085*uBeat-.14*uTension+.1*uDrop; float tw=.055*uTwist; q*=mat2(cos(tw),-sin(tw),sin(tw),cos(tw));
+  q+=uTension*uTension*.012*vec2(sin(uTime*71.),cos(uTime*83.))*(1.-uCalm);
   float r=length(q)+1e-4; vec2 d=q/r;
-  for(int i=0;i<4;i++){ float g=uShock[i],x=(r-g*2.4)*5.; q+=d*x*exp(-x*x)*.045*(1.-g)*(1.-uCalm); }
-  vec3 c; float ca=(.0015+.007*uBeat*(1.-uCalm))*r;
+  for(int i=0;i<4;i++){ float g=uShock[i],x=(r-g*2.4)*5.; q+=d*x*exp(-x*x)*.07*(1.-g)*(1.-uCalm); }
+  vec3 c; float ca=(.0015+.009*uBeat*(1.-uCalm)+.03*uDrop)*r;
   c=vec3(smp(q*(1.+ca)).r,smp(q).g,smp(q*(1.-ca)).b);
   if(uWarp>.01){ vec3 s=vec3(0); float j=h(gl_FragCoord.xy);
     for(int i=0;i<12;i++) s+=smp(q*(1.-uWarp*.72*(float(i)+j)/12.));
     c=mix(c,s/12.*(1.+1.3*uWarp),min(1.,uWarp*2.)); }
   // Auto exposure from the average of the bloom, then a tone curve that keeps bright colours colourful.
-  float avg=dot(textureLod(uG2,vec2(.5),12.).rgb,vec3(.333)); c*=1.4/(1.+3.*avg);
+  float avg=dot(texture(uAvg,vec2(.5)).rgb,vec3(.333)); c*=1.3/(1.+3.*avg)*(.82+.55*uGlow+.9*uDrop+.18*uRush);
+  c=mix(c,vec3(dot(c,vec3(.3,.6,.1))),.7*uTension)*(1.-.35*uTension); c+=uDrop*uDrop*uDrop*vec3(.3,.28,.25);
   float pk=max(c.r,max(c.g,c.b))+1e-4; vec3 hue=c/pk*(1.-exp(-pk*1.25)); c=mix(1.-exp(-c*1.25),hue,.62);
   c=mix(c,c*c*(3.-2.*c),.45);
-  c*=1.-.38*smoothstep(.7,2.3,r); c=pow(clamp(c,0.,1.),vec3(.95));
+  c*=1.-(.38+.6*uTension)*smoothstep(.7-.5*uTension,2.3-.8*uTension,r); c=pow(clamp(c,0.,1.),vec3(.95));
   o=vec4(c+(h(gl_FragCoord.xy+fract(uTime))-.5)*.022,1.);
+}
+</script>
+
+<!-- What the music is doing, and when to show it. Scored by tests/sync.mjs. -->
+<script id="engine">
+/* Listens to 64 pitch bands (in dB, about 100 times a second) and reports what a person would notice:
+   kicks, snares, hats, tempo, build-ups and drops. It has no idea of screens or delays, so
+   tests/sync.mjs can score it against songs whose beats and drops are known. */
+class Engine {
+  constructor(gate = -80){
+    this.gate = gate; this.N = 64;
+    this.db = new Float32Array(64).fill(-140); this.ref = new Float32Array(64).fill(-140); this.v = new Float32Array(64);
+    this.past = []; this.t = -1; this.age = 0;
+    this.on = { kick: this.detector(1, 13, 2.2, .14), snare: this.detector(36, 55, 1.7, .13, .6), hat: this.detector(56, 64, 1.7, .07) };
+    this.loud = -140; this.loudRef = -140;
+    this.low = { fast: 0, slow: 0, ref: 0, quiet: 0, run: 0, groove: false, hist: [] };
+    this.tension = 0; this.lastDrop = -99; this.hold = 0; this.snares = []; this.highs = [];
+    this.odf = new Float32Array(1024); this.odfI = 0; this.odfT = 0; this.tempo = { period: 0, next: 0, sure: 0, at: 0 };
+  }
+  detector(a, b, k, gap, wide = 0){ return { a, b, k, gap, wide,   // wide: share of its bands that must jump together, close to full strength
+      mean: 0, dev: 0, armed: true, last: -9, peak: 1, o: 0, prev: 0 }; }
+
+  /* The volume moved or the output changed: relearn levels and don't mistake it for a drop. */
+  relearn(){ this.hold = 2.5; }
+
+  push(t, db){
+    const dt = this.t < 0 ? .01 : Math.min(.1, Math.max(.002, t - this.t)); this.t = t; this.age += dt; this.hold = Math.max(0, this.hold - dt);
+    const ease = (a, x, tau) => a + (x - a) * (1 - Math.exp(-dt / tau)), learning = this.hold > 0 || this.age < .4, out = { t, events: [] };
+    let all = 0, low = 0, high = 0;
+    for (let i = 0; i < 64; i++) { const p = 10 ** (db[i] / 10); all += p; if (i < 15) low += p; else if (i > 42) high += p; }
+    const loud = 10 * Math.log10(all + 1e-14), silent = loud < this.gate + 6;
+    this.loudRef = loud > this.loudRef ? ease(this.loudRef, loud, .15) : silent ? this.loudRef : this.loudRef - dt * (learning ? 14 : .5);
+
+    // Each band against its own recent peak. Slow to forget, so a breakdown really looks empty.
+    const floor = Math.max(this.gate + 10, this.loudRef - 42), v = this.v;
+    for (let i = 0; i < 64; i++) {
+      const r = this.ref[i]; this.ref[i] = Math.max(floor, db[i] > r ? ease(r, db[i], .06) : silent ? r : r - dt * (learning ? 14 : .7));
+      v[i] = Math.min(1, Math.max(0, (db[i] - this.ref[i] + 26) / 26)) * Math.min(1, Math.max(0, (db[i] - this.gate) / 8));
+    }
+
+    // Onsets: how far each band has jumped above where it was 25 to 45 ms ago.
+    const P = this.past; P.push({ t, db: Float32Array.from(db) }); while (P.length > 2 && t - P[1].t > .045) P.shift();
+    const old = P.filter(p => t - p.t > .022);
+    for (const name in this.on) {
+      const d = this.on[name]; let o = 0, wide = 0, near = 0;
+      if (old.length) for (let i = d.a; i < d.b; i++) {
+        let was = 1e9; for (const p of old) was = Math.min(was, Math.max(p.db[i - 1] - 3, p.db[i], (p.db[i + 1] ?? -140) - 3));
+        const up = Math.min(18, Math.max(0, db[i] - Math.max(was, this.gate, this.ref[i] - 26))); o += up * v[i] * v[i]; if (up > 6) wide++; if (v[i] > .7) near++;
+      }
+      o /= d.b - d.a; d.o = o;
+      d.peak = Math.max(d.peak * Math.exp(-dt / 5), o, 1.2);
+      const bar = Math.max(1.3, d.mean + d.k * d.dev, d.peak * .37);
+      if (d.armed && o > bar && wide >= (d.b - d.a) * d.wide && near >= (d.b - d.a) * d.wide && t - d.last > d.gap && this.age > .15 && !silent) {
+        d.armed = false; d.last = t; out.events.push({ type: name, t: t - .012, power: Math.min(1, .25 + .75 * o / d.peak) });
+      } else if (!d.armed && o < bar * .55) d.armed = true;
+      d.mean = ease(d.mean, o, 1.2); d.dev = ease(d.dev, Math.abs(o - d.mean), 1.2);
+    }
+    this.track(t, dt);
+    this.structure(t, dt, out, silent, 10 * Math.log10(low + 1e-14), 10 * Math.log10(high + 1e-14), loud);
+
+    const mean = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += v[i]; return s / (b - a); };
+    out.spec = Float32Array.from(v, x => x ** 1.6);
+    out.bass = mean(1, 14) ** 1.6; out.mid = mean(18, 42) ** 1.5; out.treb = mean(44, 64) ** 1.5; out.level = silent ? 0 : mean(0, 64);
+    out.tension = this.tension; out.silent = silent;
+    return out;
+  }
+
+  /* Build-ups and drops: the low end goes missing while the top keeps climbing, then the low end slams back. */
+  structure(t, dt, out, silent, low, high, loud){
+    const L = this.low, H = L.hist, ease = (a, x, tau) => a + (x - a) * (1 - Math.exp(-dt / tau)), dB = p => 10 * Math.log10(p + 1e-14);
+    const p = 10 ** (low / 10); L.fast = ease(L.fast, p, .045); L.slow = ease(L.slow, p, .5);
+    H.push({ t, p, all: 10 ** (loud / 10), h: 10 ** (high / 10) }); while (t - H[0].t > 2.6) H.shift();
+    let b = 0, a = 0, c = 0, n = 0, top = 0; for (const h of H) if (t - h.t > .16) { b += h.p; a += h.all; c += h.h; n++; } else top = Math.max(top, h.h);
+    const before = dB(b / (n || 1)), allBefore = dB(a / (n || 1)), now = dB(L.fast), slow = dB(L.slow);
+    if (this.hold > 0) { L.ref = slow; L.quiet = 0; }
+    if (this.age < 1.5 && !silent) L.ref = Math.max(L.ref || -140, slow);
+    const missing = !silent && slow < L.ref - 7, recentKick = t - this.on.kick.last < .16;
+
+    if (this.age > 3 && !this.hold && n > 40 && recentKick && t - this.lastDrop > 7 && now > before + 7.5 && loud > allBefore + 1) {
+      const returning = L.groove && L.quiet > 1.6 && now > L.ref - 5, arriving = now > L.ref + 8 && loud > allBefore + 4 && now > loud - 5 && (now - L.ref - 8) / 12 + (dB(top) - dB(c / n)) / 4 > 1;
+      if (returning || arriving) {
+        out.events.push({ type: 'drop', t: this.on.kick.last - .012, power: Math.min(1, .5 + .3 * Math.min(1, L.quiet / 7) + .4 * this.tension) });
+        this.lastDrop = t; this.tension = 0; L.quiet = 0; L.ref = Math.max(L.ref, now - 4);
+      }
+    }
+    // Only a groove that really held can "drop out"; single bass notes in a ballad never earn one.
+    L.run = slow > L.ref - 5 && !silent ? L.run + dt : Math.max(0, L.run - dt * 3); if (L.run > 2.5) L.groove = true;
+    if (missing) L.quiet += dt; else if (slow > L.ref - 4) L.quiet = Math.max(0, L.quiet - dt * 4);
+    if (!silent) L.ref = slow > L.ref ? ease(L.ref, slow, .6) : L.ref - dt * .12;
+
+    // Tension: snare rolls speeding up and highs climbing while the bass is gone.
+    for (const e of out.events) if (e.type === 'snare' || e.type === 'hat') this.snares.push(t);
+    while (this.snares.length && t - this.snares[0] > 1.2) this.snares.shift();
+    const Hi = this.highs; if (!Hi.length || t - Hi[Hi.length - 1].t > .1) Hi.push({ t, h: high }); while (t - Hi[0].t > 4) Hi.shift();
+    const half = Hi.length >> 1, avg = (x, y) => { let s = 0; for (let i = x; i < y; i++) s += Hi[i].h; return s / Math.max(1, y - x); };
+    const climb = Hi.length > 20 ? (avg(half, Hi.length) - avg(0, half)) / 5 : 0;
+    const goal = L.quiet > 1 && !silent ? Math.min(1, Math.max(0, .1 + Math.max(0, climb) * .7 + Math.max(0, this.snares.length - 3) * .07)) : 0;
+    this.tension = ease(this.tension, goal, goal > this.tension ? .9 : L.quiet > 1 ? 2.5 : .35);
+  }
+
+  /* Tempo and beat phase, so pulses can be shown on the beat even when the sound reaches us late. */
+  track(t, dt){
+    if (!this.odfT) this.odfT = t;
+    const o = this.on.kick.o * 1.2 / this.on.kick.peak + .5 * this.on.snare.o / this.on.snare.peak + .15 * this.on.hat.o / this.on.hat.peak;
+    while (this.odfT <= t) { this.odf[this.odfI++ & 1023] = o; this.odfT += .01; }
+    const T = this.tempo; if (this.odfI < 350 || t - T.at < .2) return; T.at = t;
+    const n = Math.min(800, this.odfI), x = new Float32Array(n); let m = 0;
+    for (let i = 0; i < n; i++) m += x[i] = this.odf[(this.odfI - n + i) & 1023];
+    m /= n; let e = 1e-6; for (let i = 0; i < n; i++) { x[i] -= m; e += x[i] * x[i]; }
+    const A = this.ac ??= new Float32Array(420), top = Math.min(419, n >> 1);
+    for (let l = 20; l <= top; l++) { let s = 0; for (let i = l; i < n; i++) s += x[i] * x[i - l]; A[l] = s / e * n / (n - l); }
+    const at = l => { const k = l | 0, f = l - k; return k + 1 > top ? 0 : A[k] * (1 - f) + A[k + 1] * f; };
+    let best = 0, bl = 0;
+    for (let l = 31; l <= 90; l += .25) {
+      const s = (at(l) + at(l * 2) + (l * 4 <= top ? at(l * 4) : at(l * 2))) / 3 * Math.exp(-.5 * (Math.log2(l / 48) / .75) ** 2) * (Math.abs(l / 100 - T.period) < .02 ? 1.15 : 1);
+      if (s > best) { best = s; bl = l; }
+    }
+    if (!bl) { T.sure *= .8; return; }
+    let bp = 0, bs = -9; for (let ph = 0; ph < bl; ph += .5) { let s = 0; for (let k = 0, i = n - 1 - ph; i > 1 && k < 9; k++, i -= bl) { const j = i | 0; s += Math.max(x[j], x[j - 1], x[j + 1] ?? -1) * .9 ** k; } if (s > bs) { bs = s; bp = ph; } }
+    const period = bl / 100, next = this.odfT - .056 - bp / 100 + period;
+    if (Math.abs(period - T.period) < .03 && T.sure > .2) {
+      T.period += (period - T.period) * .3; let err = next - T.next; err -= Math.round(err / T.period) * T.period;
+      if (Math.abs(err) < T.period * .18) { T.next += err * .45; T.sure = Math.min(1, T.sure + .12); } else { T.sure -= .25; if (T.sure < .25) T.next = next; }
+    } else if (T.sure > .5) T.sure -= .2; else { T.period = period; T.next = next; T.sure = best > .12 ? .25 : 0; }
+    while (T.next < t) T.next += T.period;
+  }
+}
+
+/* Samples to 64 pitch bands in dB. The Android app does the same sum in Spectrum.java. */
+const Bands = (() => {
+  const N = 4096, co = new Float32Array(N / 2), si = new Float32Array(N / 2), re = new Float32Array(N), im = new Float32Array(N), db = new Float32Array(N / 2);
+  for (let i = 0; i < N / 2; i++) { co[i] = Math.cos(2 * Math.PI * i / N); si[i] = -Math.sin(2 * Math.PI * i / N); }
+  return (x, rate) => {
+    const n = x.length, g = 16 / n / n, hz = rate / N, out = new Float32Array(64); im.fill(0); re.fill(0);
+    for (let i = 0; i < n; i++) re[i] = x[i] * (.5 - .5 * Math.cos(2 * Math.PI * (i + .5) / n));
+    for (let i = 1, j = 0; i < N; i++) { let b = N >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { const t = re[i]; re[i] = re[j]; re[j] = t; } }
+    for (let len = 2; len <= N; len <<= 1) {
+      const h = len / 2, st = N / len;
+      for (let s = 0; s < N; s += len) for (let k = 0; k < h; k++) {
+        const a = s + k, b = a + h, wr = co[k * st], wi = si[k * st], r = re[b] * wr - im[b] * wi, q = re[b] * wi + im[b] * wr;
+        re[b] = re[a] - r; im[b] = im[a] - q; re[a] += r; im[a] += q;
+      }
+    }
+    for (let i = 0; i < N / 2; i++) db[i] = Math.max(-140, 10 * Math.log10((re[i] * re[i] + im[i] * im[i]) * g + 1e-14));
+    for (let i = 0; i < 64; i++) {
+      const f0 = 38 * 340 ** (i / 64) / hz, f1 = 38 * 340 ** ((i + 1) / 64) / hz; let v = -140;
+      if (f1 - f0 < 1.5) { const c = (f0 + f1) / 2, k = c | 0; v = db[k] + (db[k + 1] - db[k]) * (c - k); } else for (let k = Math.ceil(f0); k <= f1; k++) v = Math.max(v, db[k]);
+      out[i] = v;
+    }
+    return out;
+  };
+})();
+
+/* Shows the engine's findings at the moment the listener hears them.
+   delay > 0: the app hears the music before the ear does (Bluetooth), so everything waits its turn.
+   delay < 0: the app is behind the ear, so steady beats are fired from the tempo instead of the sound. */
+class Stage {
+  constructor(gate){
+    this.engine = new Engine(gate); this.frames = []; this.queue = []; this.kicks = []; this.onsets = [];
+    this.now = 0; this.guessed = -9; this.lastGlow = -9; this.lastKick = -9;
+    Object.assign(this, { spec: new Float32Array(64), bass: 0, mid: 0, treb: 0, level: 0, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, hits: {}, silent: true });
+  }
+  hear(t, db){
+    const f = this.engine.push(t, db); this.frames.push(f); if (this.frames.length > 200) this.frames.shift();
+    for (const e of f.events) { this.queue.push(e); if (e.type === 'kick') { this.kicks.push(e.t); if (this.kicks.length > 24) this.kicks.shift(); } if (e.type !== 'hat') { this.onsets.push({ t: e.t, power: e.power * (e.type === 'kick' ? 1 : .5) }); if (this.onsets.length > 80) this.onsets.shift(); } }
+  }
+  strike(name, power){
+    this.hits[name] = Math.max(this.hits[name] || 0, power); this[name] = Math.max(this[name], power);
+    if (name === 'kick' && this.now - this.lastGlow > .34) { this.glow = power; this.lastGlow = this.now; }   // under three bright pulses a second
+  }
+  tick(now, delay){
+    const dt = Math.min(.1, Math.max(0, now - this.now)); this.now = now; this.hits = {};
+    const fade = (x, tau) => x * Math.exp(-dt / tau), ease = (a, x, tau) => a + (x - a) * (1 - Math.exp(-dt / tau));
+    this.kick = fade(this.kick, .13); this.glow = fade(this.glow, .15); this.snare = fade(this.snare, .11); this.hat = fade(this.hat, .06);
+    this.drop = fade(this.drop, 1.1); this.rush = Math.max(0, this.rush - dt / 12);
+    const at = now - Math.max(0, delay), S = this.spec; let peak = null, last = null;
+    while (this.frames.length && this.frames[0].t <= at) { last = this.frames.shift(); peak ??= new Float32Array(64); for (let i = 0; i < 64; i++) peak[i] = Math.max(peak[i], last.spec[i]); }
+    for (let i = 0; i < 64; i++) S[i] = Math.max(peak ? peak[i] : 0, S[i] * Math.exp(-dt * (peak ? 11 : 3)));
+    if (last) { this.bass = ease(this.bass, last.bass, last.bass > this.bass ? .012 : .07); this.mid = ease(this.mid, last.mid, .04); this.treb = ease(this.treb, last.treb, .03); this.level = ease(this.level, last.level, .15); this.tension = last.tension; this.silent = last.silent; }
+
+    if (delay < -.01) {                                                   // running late: lead with the tempo
+      const T = this.engine.tempo, lead = Math.min(.14, -delay);
+      if (T.sure > .55 && now + lead >= T.next && T.next - this.guessed > T.period * .6) {
+        const hit = [1, 2, 3, 4].filter(k => this.kicks.some(x => Math.abs(x + .02 - (T.next - k * T.period)) < .06)).length;
+        this.guessed = T.next; if (hit > 2 && now - this.lastKick > .2) { this.strike('kick', .85); this.lastKick = now; this.led = T.next; }
+      }
+    }
+    while (this.queue.length && this.queue[0].t <= at) {
+      const e = this.queue.shift(); if (at - e.t > .25) continue;
+      if (e.type === 'kick') { if (this.led && Math.abs(e.t - this.led) < .1) { this.led = 0; continue; } this.lastKick = now; }
+      this.strike(e.type, e.power); if (e.type === 'drop') { this.rush = 1; this.strike('kick', 1); }
+    }
+  }
+}
+
+/* Tapping along: finds the one delay that best lines the taps up with what the app heard. */
+function matchTaps(taps, onsets, guess){
+  let best = null, score = -1;
+  for (let d = -.15; d <= .65; d += .005) {
+    let s = 0; for (const t of taps) { let m = 0; for (const o of onsets) { const x = t - d - o.t; if (x < .12 && x > -.12) m = Math.max(m, o.power ** 2 * Math.exp(-((x / .035) ** 2))); } s += m; }
+    s = s / taps.length - Math.abs(d - guess) * .3; if (s > score) { score = s; best = d; }
+  }
+  const near = taps.map(t => onsets.map(o => t - o.t - best).reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a, 9)).filter(x => Math.abs(x) < .09).sort((a, b) => a - b);
+  return near.length >= taps.length * .6 ? best + near[near.length >> 1] : null;
 }
 </script>
 
@@ -436,21 +655,19 @@ const phone = window.SpaceAudio;      // present only inside the Android app, wh
 let phoneReply = null;
 const audio = {
   ctx: null, analyser: null, stop: null, kind: null, sens: +(store.get('sens') ?? 0),
-  spec: new Float32Array(BANDS), prev: new Float32Array(BANDS),
-  lo: new Float32Array(BANDS).fill(-90), hi: new Float32Array(BANDS).fill(-60),
-  bass: 0, mid: 0, treb: 0, level: 0, beat: 0, beatHit: false,
-  flux: [], since: 9, quiet: 0,
+  stage: new Stage(-84), clock: () => performance.now() / 1000, quiet: 0, late: 0,
+  route: { id: 'here', name: 'This device', latency: 0, bluetooth: false, volume: -1 }, routeAt: 0,
+  spec: new Float32Array(BANDS), bass: 0, mid: 0, treb: 0, level: 0, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, hits: {},
 
   async open(){
     if (!this.ctx) {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
       this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 4096; this.analyser.smoothingTimeConstant = .35;
-      this.bins = new Float32Array(this.analyser.frequencyBinCount);
+      this.analyser.fftSize = 2048; this.pcm = new Float32Array(2048);
     }
     await this.ctx.resume();
   },
-  use(kind, stop){ this.stop?.(); this.kind = kind; this.stop = stop; this.quiet = 0; this.hi.fill(-60); this.lo.fill(-90); },
+  use(kind, stop){ this.stop?.(); this.kind = kind; this.stop = stop; this.quiet = 0; this.stage = new Stage(this.gate()); this.routeAt = 0; },
 
   async mic(){
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('insecure');
@@ -486,49 +703,47 @@ const audio = {
   },
   async demo(){ await this.open(); this.use('demo', synth(this.ctx, this.analyser)); },
 
-  /* Every band is measured against its own recent quietest and loudest moments,
-     so a tinny phone speaker still gives full-range movement. */
-  update(dt){
-    const S = this.spec, P = this.prev; P.set(S);
-    let flux = 0, sum = 0, b = 0, m = 0, t = 0;
-    if (this.kind) {
-      const direct = this.kind === 'direct' || this.kind === 'capture', heard = direct ? phone.bands() : '';
-      if (!direct) this.analyser.getFloatFrequencyData(this.bins);
-      const hz = direct ? 1 : this.ctx.sampleRate / this.analyser.fftSize, gate = (direct ? -76 : -84) - this.sens;
-      for (let i = 0; i < BANDS; i++) {
-        const f0 = 38 * Math.pow(340, i / BANDS) / hz, f1 = 38 * Math.pow(340, (i + 1) / BANDS) / hz;
-        let db = -140;
-        if (direct) { if (heard) db = (heard.charCodeAt(i) - 1) / 2 - 140; }   // bands already measured by the app
-        else if (f1 - f0 < 1.5) { const c = (f0 + f1) / 2, k = c | 0; db = this.bins[k] + (this.bins[k + 1] - this.bins[k]) * (c - k); }
-        else for (let k = Math.ceil(f0); k <= f1; k++) db = Math.max(db, this.bins[k]);
-        if (!(db > -140)) db = -140;
-        this.hi[i] = Math.max(gate + 14, db > this.hi[i] ? this.hi[i] + (db - this.hi[i]) * .4 : this.hi[i] - 2.2 * dt);
-        this.lo[i] = db < this.lo[i] ? this.lo[i] + (Math.max(db, -120) - this.lo[i]) * .15 : this.lo[i] + 1.5 * dt;
-        const span = clamp(this.hi[i] - this.lo[i], 20, 42);
-        const v = clamp((db - this.hi[i] + span) / span, 0, 1) * clamp((db - gate) / 10, 0, 1);
-        S[i] += (v - S[i]) * (1 - Math.exp(-dt * (v > S[i] ? 45 : 9)));
-      }
-    } else {                                              // idle: a slow breath behind the start screen
-      const T = performance.now() / 1000;
-      for (let i = 0; i < BANDS; i++) S[i] = .3 + .22 * Math.sin(T * .9 + i * .35) * Math.sin(T * .37 + i * .13);
-    }
-    for (let i = 0; i < BANDS; i++) {
-      const v = S[i], d = Math.max(0, v - P[i]);
-      flux += d * (i < 16 ? 2 : .6); sum += v;
-      if (i < 16) b += v; else if (i < 42) m += v; else t += v;
-    }
-    const ease = (a, x, k) => a + (x - a) * (1 - Math.exp(-dt * k));
-    this.bass = ease(this.bass, Math.pow(b / 16, 1.7), 16); this.mid = ease(this.mid, Math.pow(m / 26, 1.7), 12);
-    this.treb = ease(this.treb, Math.pow(t / 22, 1.7), 14); this.level = ease(this.level, sum / BANDS, 5);
+  gate(){ return (this.fromApp() ? -76 : -84) - this.sens; },
+  fromApp(){ return this.kind === 'direct' || this.kind === 'capture'; },
 
-    // Onsets: spectral flux well above its last second. At least .34 s apart, so under 3 flashes a second.
-    flux /= Math.max(dt, .004) * 60;
-    const F = this.flux, n = F.length || 1, avg = F.reduce((a, x) => a + x, 0) / n;
-    const dev = Math.sqrt(F.reduce((a, x) => a + (x - avg) ** 2, 0) / n);
-    this.since += dt; this.beat *= Math.exp(-dt * 5.5);
-    this.beatHit = !!this.kind && F.length > 20 && flux > avg + 1.5 * dev && flux > .55 && this.since > .34;
-    if (this.beatHit) { this.beat = 1; this.since = 0; }
-    F.push(flux); if (F.length > 60) F.shift();
+  /* New sound since the last call, each piece stamped with the time it was captured. */
+  pull(now){
+    if (this.fromApp()) {
+      const s = phone.frames(), out = [];                   // 65 characters a frame: age in ms, then 64 bands
+      for (let k = 0; k + 65 <= s.length; k += 65) { const db = new Float32Array(64); for (let i = 0; i < 64; i++) db[i] = (s.charCodeAt(k + 1 + i) - 1) / 2 - 140; out.push({ t: now - (s.charCodeAt(k) - 1) / 1000, db }); }
+      return out;
+    }
+    if (this.ctx.state !== 'running') return [];
+    this.analyser.getFloatTimeDomainData(this.pcm);
+    const R = this.ctx.sampleRate, n = Math.min(1024, Math.round(R * .0213)), cut = Math.round(R * .008), P = this.pcm;
+    return [{ t: now - .008, db: Bands(P.slice(P.length - cut - n, P.length - cut), R) }, { t: now, db: Bands(P.slice(P.length - n), R) }];
+  },
+
+  /* How long after we capture a sound does the listener hear it?  Android already allows for its own
+     estimate in direct mode; the listener's Sync setting corrects whatever the headphones don't admit to. */
+  syncKey(){ return 'sync-' + this.kind + '-' + this.route.id; },
+  known(){ return this.kind === 'capture' ? this.route.latency / 1000 : this.kind === 'mic' ? -.05 : this.fromApp() || !this.ctx ? 0 : (this.ctx.outputLatency || this.ctx.baseLatency || 0); },
+  offset(){ return (+store.get(this.syncKey()) || 0) / 1000; },
+  delay(){ return this.known() + this.offset() - .04; },    // a frame takes about .04 s to reach the glass
+
+  checkRoute(now){
+    if (!phone?.route || now - this.routeAt < 1) return; this.routeAt = now;
+    let r; try { r = JSON.parse(phone.route()); } catch { return; }
+    const was = this.route; this.route = r;
+    if (r.id !== was.id) { this.stage.engine.relearn(); onRoute(); } else if (r.volume !== was.volume && this.kind === 'direct') this.stage.engine.relearn();
+  },
+
+  update(dt){
+    const now = this.clock();
+    if (this.kind) {
+      this.checkRoute(now); const G = this.stage; G.engine.gate = this.gate();
+      for (const f of this.pull(now)) G.hear(f.t, f.db);
+      G.tick(now, this.delay());
+      for (const k of ['spec', 'bass', 'mid', 'treb', 'level', 'tension', 'kick', 'glow', 'snare', 'hat', 'drop', 'rush', 'hits']) this[k] = G[k];
+    } else {                                              // idle: a slow breath behind the start screen
+      for (let i = 0; i < BANDS; i++) this.spec[i] = .4 + .25 * Math.sin(now * .9 + i * .35) * Math.sin(now * .37 + i * .13);
+      Object.assign(this, { bass: .15, mid: .15, treb: .15, level: .25, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, hits: {} });
+    }
     this.quiet = ['mic', 'direct', 'capture'].includes(this.kind) && this.level < .03 ? this.quiet + dt : 0;
   }
 };
@@ -614,6 +829,7 @@ function program(vs, fs){
 const sceneProgram = s => s.prog ??= program(FULL, HEAD + src('common') + src(s.id) + '\nvoid main(){ vec3 c=scene((gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y)); outColor=vec4(clamp(c,0.,30.),1.); }');
 const dustP = program(HEAD + src('common').replace('out vec4 outColor;', '') + src('dust-v'), HEAD + src('dust-f'));
 const blurP = program(FULL, HEAD + 'uniform vec2 uP;' + src('blur-f'));
+const eyeP = program(FULL, HEAD + 'uniform sampler2D uT; out vec4 o; void main(){ o=vec4(textureLod(uT,vec2(.5),12.).rgb,.04); }');
 const postP = program(FULL, HEAD + src('post-f'));
 gl.bindVertexArray(gl.createVertexArray());
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -640,7 +856,7 @@ function size(t, w, h){
   params(gl.TEXTURE_2D, gl.LINEAR, gl.CLAMP_TO_EDGE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
 }
-const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target();
+const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target(), eye = target();
 const bind = (unit, tex, kind = gl.TEXTURE_2D) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, tex); };
 
 const view = {
@@ -648,23 +864,35 @@ const view = {
   colors: PALETTES[0].map(c => [...c]), auto: true, sceneAge: 0, kal: 0, kalOn: false,
   calm: store.get('calm') === '1' || (store.get('calm') === null && matchMedia('(prefers-reduced-motion:reduce)').matches),
   look: [0, 0], vel: [0, 0], idle: 9, time: 20, flow: 5, shocks: [1, 1, 1, 1], shockI: 0,
-  row: 0, rowT: 0, pixels: 420000, slow: 0, fast: 0, ceiling: 1500000, avg: 16
+  row: 0, rowT: 0, spin: 1, twist: 0, lastShock: 9, dropPal: 0, pixels: 420000, slow: 0, fast: 0, ceiling: 1500000, avg: 16
 };
 try { if (sessionStorage.getItem('sv-gentle')) { view.pixels = 60000; view.ceiling = 300000; } } catch {}   // the graphics chip gave up last time
 const rowBuf = new Uint8Array(BANDS);
-function shock(){ view.shocks[view.shockI] = 0; view.shockI = (view.shockI + 1) % 4; }
+function shock(){ view.lastShock = 0; view.shocks[view.shockI] = 0; view.shockI = (view.shockI + 1) % 4; }
 
 function go(i){
   i = (i + SCENES.length) % SCENES.length; if (i === view.want) return;
   view.want = i; view.warpDir = 1; view.sceneAge = 0; $('name').textContent = SCENES[i].name;
 }
 
+/* The drop: jump straight to a new scene (or new colours) at full warp, with every shockwave at once. */
+function onDrop(){
+  const v = view; if (v.calm) return; shock(); shock();
+  if (v.auto && v.sceneAge > 12 && SCENES[(v.want + 1) % SCENES.length].prog) { go(v.want + 1); v.scene = v.want; } else v.dropPal = v.dropPal ? 0 : 2;
+  v.warp = .95; v.warpDir = -1;
+}
+
 function step(dt){
   const v = view, a = audio; a.update(dt);
   v.time += dt; v.sceneAge += dt; v.idle += dt;
-  v.flow += dt * (.22 + (v.calm ? .55 : 1.05) * a.level + (v.calm ? .2 : .9) * a.beat);
-  if (a.beatHit && !(v.calm && v.shocks.some(s => s < .7))) shock();
-  for (let i = 0; i < 4; i++) v.shocks[i] = Math.min(1, v.shocks[i] + dt * .72);
+  // Motion comes from the music: a shove on every kick, near stillness without one, a leap on the drop.
+  const g = v.calm ? .4 : 1;
+  v.flow += dt * (.1 + .4 * a.level + g * (2.6 * a.kick * a.kick + 1.2 * a.tension + 6 * a.drop * a.drop + .5 * a.rush * a.level));
+  v.lastShock += dt;
+  if (a.hits.kick > .5 && v.lastShock > (v.calm ? .8 : .26)) shock();
+  if (a.hits.snare) { v.spin = -v.spin; } v.twist = v.spin * a.snare * g;
+  if (a.hits.drop) onDrop();
+  for (let i = 0; i < 4; i++) v.shocks[i] = Math.min(1, v.shocks[i] + dt * .95);
 
   // Spectrum history: one row every 1/60 s whatever the display's refresh rate.
   v.rowT += dt * 60;
@@ -676,9 +904,10 @@ function step(dt){
   // Scene change: accelerate, swap at full speed, slow down again.
   if (v.warpDir > 0) { v.warp += dt * 2.2; if (v.warp >= 1) { v.warp = 1; v.scene = v.want; v.warpDir = -1; } }
   else if (v.warpDir < 0) { v.warp -= dt * 1.3; if (v.warp <= 0) { v.warp = 0; v.warpDir = 0; } }
-  if (v.auto && a.kind && v.sceneAge > 38 && (a.beatHit || v.sceneAge > 48)) go(v.want + 1);
+  // On tour, scenes change on a kick, and wait if a build-up is under way: the drop will take the jump.
+  if (v.auto && a.kind && a.tension < .15 && v.sceneAge > 40 && (a.hits.kick || v.sceneAge > 55)) go(v.want + 1);
 
-  const pal = PALETTES[(SCENES[v.scene].pal + v.paletteShift) % PALETTES.length], k = 1 - Math.exp(-dt * 3.5);
+  const pal = PALETTES[(SCENES[v.scene].pal + v.paletteShift + v.dropPal) % PALETTES.length], k = 1 - Math.exp(-dt * (a.drop > .3 ? 14 : 3.5));
   for (let c = 0; c < 3; c++) for (let j = 0; j < 3; j++) v.colors[c][j] += (pal[c][j] - v.colors[c][j]) * k;
   v.kal += ((v.kalOn ? 1 : 0) - v.kal) * (1 - Math.exp(-dt * 6));
   if (!dragging) {
@@ -688,12 +917,17 @@ function step(dt){
   v.look[1] = clamp(v.look[1], -1.3, 1.3);
 }
 
+function music(u){
+  const a = audio, g = view.calm ? .3 : 1;
+  gl.uniform1f(u.uBeat, a.kick * g); gl.uniform1f(u.uGlow, a.glow * g); gl.uniform1f(u.uSnare, a.snare * g); gl.uniform1f(u.uHat, a.hat);
+  gl.uniform1f(u.uDrop, a.drop * g); gl.uniform1f(u.uRush, a.rush); gl.uniform1f(u.uTension, a.tension);
+}
 function common(P, w, h){
   const v = view, a = audio, u = P.u; gl.useProgram(P.p);
   gl.uniform2f(u.uRes, w, h); gl.uniform2f(u.uLook, v.look[0], v.look[1]);
   gl.uniform1f(u.uTime, v.time); gl.uniform1f(u.uFlow, v.flow);
   gl.uniform1f(u.uBass, a.bass); gl.uniform1f(u.uMid, a.mid); gl.uniform1f(u.uTreb, a.treb); gl.uniform1f(u.uLevel, a.level);
-  gl.uniform1f(u.uBeat, v.calm ? a.beat * .25 : a.beat);
+  music(u);
   gl.uniform1f(u.uHead, (v.row - .5 + v.rowT) / HISTORY);
   gl.uniform3fv(u.uA, v.colors[0]); gl.uniform3fv(u.uB, v.colors[1]); gl.uniform3fv(u.uC, v.colors[2]);
   gl.uniform4fv(u.uShock, v.shocks);
@@ -724,10 +958,13 @@ function draw(){
   blur(g1, g2b, 1.3, 0, 0); blur(g2b, g2, 0, 1.3, 0); blur(g2, g2b, 2.2, 0, 0); blur(g2b, g2, 0, 2.2, 0);
 
   bind(0, g2.tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(postP.p);
+  // The eye adapts over a second or so. Instant exposure would cancel out every flash of light.
+  size(eye, 1, 1); gl.bindFramebuffer(gl.FRAMEBUFFER, eye.fbo); gl.viewport(0, 0, 1, 1); gl.useProgram(eyeP.p); gl.uniform1i(eyeP.u.uT, 0);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(postP.p); bind(4, eye.tex);
   bind(0, main.tex); bind(2, g1.tex); bind(3, g2.tex); const u = postP.u;
   gl.uniform1i(u.uT, 0); gl.uniform1i(u.uG1, 2); gl.uniform1i(u.uG2, 3); gl.uniform2f(u.uRes, W, H);
-  gl.uniform1f(u.uTime, v.time); gl.uniform1f(u.uBeat, audio.beat); gl.uniform1f(u.uWarp, v.warp * v.warp * (3 - 2 * v.warp) * (v.calm ? .4 : 1));
+  gl.uniform1f(u.uTime, v.time); music(u); gl.uniform1f(u.uTwist, v.twist); gl.uniform1i(u.uAvg, 4); gl.uniform1f(u.uWarp, v.warp * v.warp * (3 - 2 * v.warp) * (v.calm ? .4 : 1));
   gl.uniform1f(u.uKal, v.kal); gl.uniform1f(u.uCalm, v.calm ? 1 : 0); gl.uniform4fv(u.uShock, v.shocks);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -747,7 +984,7 @@ function loop(now){
   const ms = Math.max(1, now - last); last = now; tune(ms);
   step(Math.min(ms, 60) / 1000); draw();
   if (audio.quiet > 7) { audio.quiet = -25; toast(quietHelp(), 7000); }
-  hideSoon();
+  syncPanel(); hideSoon();
 }
 
 function quietHelp(){
@@ -827,6 +1064,31 @@ $('full').onclick = async () => { try { document.fullscreenElement ? await docum
 $('source').onclick = () => { start.classList.remove('gone'); bar.classList.add('off'); };
 $('sens').value = audio.sens; $('sens').oninput = e => { audio.sens = +e.target.value; store.set('sens', audio.sens); };
 press('calm', view.calm); $('name').textContent = SCENES[0].name;
+/* Sync: tap along, or nudge by hand. Remembered for each speaker or pair of headphones. */
+let taps = [];
+function showOffset(){
+  const ms = Math.round(audio.offset() * 1000); $('offset').value = ms; $('offsetval').textContent = (ms > 0 ? '+' : '') + ms + ' ms';
+}
+function setOffset(ms){ store.set(audio.syncKey(), Math.round(clamp(ms, -200, 600))); showOffset(); }
+function onRoute(){
+  taps = []; showOffset();
+  if (audio.route.bluetooth && store.get(audio.syncKey()) === null) toast(`${audio.route.name} may add a delay. Tap the screen, choose Sync, then tap along to lock it in.`, 7000);
+}
+$('sync').onclick = () => { const off = $('syncbox').hidden = !$('syncbox').hidden; $('sync').setAttribute('aria-expanded', !off); taps = []; $('tapbeat').textContent = 'Tap here on each beat you hear'; showOffset(); showBar(20000); };
+$('offset').oninput = e => setOffset(+e.target.value);
+$('tapbeat').addEventListener('pointerdown', e => {
+  e.preventDefault(); showBar(20000); const t = audio.clock() - Math.max(0, performance.now() - e.timeStamp) / 1000;
+  if (taps.length && t - taps[taps.length - 1] > 2.5) taps = [];
+  taps.push(t); if (taps.length < 8) { $('tapbeat').textContent = `Keep going: ${8 - taps.length} more`; return; }
+  const d = matchTaps(taps.slice(-12), audio.stage.onsets, audio.known() + (audio.route.bluetooth && audio.kind === 'direct' ? .15 : 0));
+  if (d === null) $('tapbeat').textContent = 'Not lined up yet. Keep tapping with the drum';
+  else { setOffset((d - audio.known()) * 1000); $('tapbeat').textContent = 'Synced. Tap again any time'; taps = []; }
+});
+function syncPanel(){
+  if ($('syncbox').hidden || bar.classList.contains('off')) return;
+  $('tapbeat').style.setProperty('--k', audio.kick.toFixed(2)); const T = audio.stage.engine.tempo; let bpm = T.period ? 60 / T.period : 0; if (bpm && bpm < 88) bpm *= 2;
+  const say = `${audio.route.name}${T.sure > .5 ? ` · ${Math.round(bpm)} BPM` : ' · finding the beat'}`; if ($('syncinfo').textContent !== say) $('syncinfo').textContent = say;
+}
 addEventListener('keydown', e => {
   if (e.target.matches('button,input') && [' ', 'Enter', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
   const k = { ArrowRight: 'next', ArrowLeft: 'prev', c: 'color', k: 'mirror', a: 'auto', f: 'full' }[e.key];

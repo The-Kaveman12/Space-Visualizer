@@ -223,7 +223,7 @@ vec3 scene(vec2 uv){
     ac=(floor(a/TAU*36.)+.5)/36.*TAU; zc=floor(p.z)+.5;
     float dist=max(0.,p.z-z0);
     h=hist(mir(ac),max(0.,zc-z0)/52.);
-    float d=2.35-h*h*1.05-rr;
+    float d=2.35-h*h*mix(.3,1.05,smoothstep(2.,13.,zc-z0))-rr;
     if(d<.012*(1.+t*.1)){
       hit=true;
       if(d<-.03){                            // ran into the end of a raised panel: find its face
@@ -231,7 +231,7 @@ vec3 scene(vec2 uv){
         for(int k=0;k<6;k++){
           float m=(a0+b0)*.5; p=ro+rd*m; q=p.xy-path(p.z);
           float am=atan(q.y,q.x)+p.z*.05, cm=(floor(am/TAU*36.)+.5)/36.*TAU, zm=floor(p.z)+.5, hm=hist(mir(cm),max(0.,zm-z0)/52.);
-          if(2.35-hm*hm*1.05-length(q)<0.){ b0=m; a=am; ac=cm; zc=zm; h=hm; } else a0=m;
+          if(2.35-hm*hm*mix(.3,1.05,smoothstep(2.,13.,zm-z0))-length(q)<0.){ b0=m; a=am; ac=cm; zc=zm; h=hm; } else a0=m;
         }
         t=b0; p=ro+rd*t; face=1.;
       }
@@ -248,8 +248,8 @@ vec3 scene(vec2 uv){
     float box=e.x*e.y;
     vec3 base=pal(mir(ac)*.55+zc*.012);
     float n=soft(vec3(cos(a)*3.,sin(a)*3.,p.z*.6));
-    vec3 c=base*(.02+.2*n*n+2.2*h*h*h+.08*uSnare*step(.6,hash(vec2(ac*9.,zc))))*box+base*(1.-box)*(.02+.12*h);
-    for(int i=0;i<4;i++){ float g=uShock[i]; c+=mix(base,vec3(1),.2)*.7*smoothstep(0.,.12,g)*exp(-pow((p.z-z0-3.-g*44.)*.5,2.))*(1.-g); }
+    vec3 c=base*(.09+.3*n*n+1.05*h*h*mix(.26,1.,smoothstep(1.,14.,t))+.08*uSnare*step(.6,hash(vec2(ac*9.,zc))))*box+base*(1.-box)*(.02+.12*h);
+    for(int i=0;i<4;i++){ float g=uShock[i]; c+=mix(base,vec3(1),.2)*.5*smoothstep(0.,.12,g)*smoothstep(2.,9.,t)*exp(-pow((p.z-z0-3.-g*44.)*.5,2.))*(1.-g); }
     c=mix(c,base*(.05+1.1*h*h)+base*.5*uGlow*h,face);
     col+=c*exp(-t*.045);
   }
@@ -643,7 +643,7 @@ void main(){
   else c=clear(p);
   c+=glow(p);
   // Auto exposure from the average of the bloom, then a tone curve that keeps bright colours colourful.
-  float avg=dot(texture(uAvg,vec2(.5)).rgb,vec3(.333)); c*=1.75/(1.+4.4*avg)*(.82+.55*uGlow+.55*uDrop+.18*uRush);
+  float avg=dot(texture(uAvg,vec2(.5)).rgb,vec3(.333)); c*=1.75/(1.+4.4*avg)*(.86+.42*uGlow+.55*uDrop+.18*uRush);
   c=mix(c,vec3(dot(c,vec3(.3,.6,.1))),.7*uTension)*(1.-.35*uTension); c+=uDrop*uDrop*uDrop*vec3(.22,.2,.18);
   float pk=max(c.r,max(c.g,c.b))+1e-4; vec3 hue=c/pk*(1.-exp(-pk*1.25)); c=mix(1.-exp(-c*1.25),hue,.62);
   c=mix(c,c*c*(3.-2.*c),.45);

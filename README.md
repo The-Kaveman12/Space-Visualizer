@@ -2,7 +2,7 @@
 
 A full-screen, music-reactive trip through space. Get the Android app to visualize whatever your phone is playing, or run it as a web page.
 
-![The five scenes](docs/preview.jpg)
+![The seven scenes](docs/preview.jpg)
 
 ## Scenes
 
@@ -10,8 +10,10 @@ A full-screen, music-reactive trip through space. Get the Android app to visuali
 | --- | --- |
 | **Singularity** | A black hole with real light bending. Sound spreads outward through the glowing disc, and bass fires up the polar jets. |
 | **Wormhole** | The tunnel walls are your song: pitch runs around the tunnel, and the last two seconds stretch out ahead. |
+| **Edge of Everything** | An endless pull-back from a planet to its solar system, star cluster, galaxy and the whole universe, then around again. Every kick throws you further out, and a caption shows how wide the view is. Distances between stages are compressed. |
 | **Vinyl Saturn** | The rings are a 3D equalizer that plays like a record. Each ring is a pitch, and the bars trail around behind the needle. |
 | **Heart of a Star** | Each contour on the surface glows with its own pitch, and the corona flares with the spectrum. |
+| **The Cosmic Web** | A flight past thousands of galaxies strung along giant filaments. Beats race away down the threads. |
 | **Storm Nebula** | A flight through clouds, with lightning on the beat. |
 
 ## Android app
@@ -37,7 +39,7 @@ Every part of the music has its own reaction: kicks punch the camera in and send
 - **Bluetooth:** wireless headphones play sound late, often by 100 to 300 ms. Tap the screen, choose **Sync** and tap along with the beat you hear. The app works out the delay and remembers it for that device. You can also drag the Timing slider.
 - **Phone speaker and wired:** steady beats are predicted from the tempo, to cancel the time a frame takes to reach the screen.
 
-`node tests/sync.mjs` scores this against original test songs with known beats and drops. `node tests/hard.mjs` covers awkward cases such as pauses, volume changes and human drumming. The build runs it and won't publish if timing gets worse.
+`node tests/sync.mjs` scores this against original test songs with known beats and drops. `node tests/hard.mjs` covers awkward cases such as pauses, volume changes and human drumming, and `node tests/soak.mjs` plays an hour of music and feeds in broken input. The build runs it and won't publish if timing gets worse.
 
 ## Web version
 
@@ -74,4 +76,4 @@ Drag to look around. Tap to send out a shockwave and show or hide the controls.
 
 The visuals are all in `index.html`, and `android/` is a small shell that shows that page and feeds it sound. The spectrum is split into 64 pitch bands about 100 times a second. The `engine` script finds kicks, snares, hats, tempo, build-ups and drops, then releases each one when the listener should hear it. About two seconds of those bands are kept in a texture, which every scene's shader reads as shape and light. Resolution adjusts automatically to keep the frame rate smooth.
 
-To add a scene, write a `<script type="x-shader">` block that defines `vec3 scene(vec2 uv)`, then list it in `SCENES`.
+To add a scene, write a `<script type="x-shader">` block that defines `vec3 scene(vec2 uv)`, then list it in `SCENES`. Each scene remembers the resolution your phone can handle for it.

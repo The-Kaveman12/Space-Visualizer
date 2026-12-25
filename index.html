@@ -248,12 +248,12 @@ vec3 scene(vec2 uv){
     float box=e.x*e.y;
     vec3 base=pal(mir(ac)*.55+zc*.012);
     float n=soft(vec3(cos(a)*3.,sin(a)*3.,p.z*.6));
-    vec3 c=base*(.02+.2*n*n+2.2*h*h*h+.18*uSnare*step(.6,hash(vec2(ac*9.,zc))))*box+base*(1.-box)*(.02+.12*h);
-    for(int i=0;i<4;i++){ float g=uShock[i]; c+=mix(base,vec3(1),.25)*1.*smoothstep(0.,.12,g)*exp(-pow((p.z-z0-3.-g*44.)*.5,2.))*(1.-g); }
+    vec3 c=base*(.02+.2*n*n+2.2*h*h*h+.08*uSnare*step(.6,hash(vec2(ac*9.,zc))))*box+base*(1.-box)*(.02+.12*h);
+    for(int i=0;i<4;i++){ float g=uShock[i]; c+=mix(base,vec3(1),.2)*.7*smoothstep(0.,.12,g)*exp(-pow((p.z-z0-3.-g*44.)*.5,2.))*(1.-g); }
     c=mix(c,base*(.05+1.1*h*h)+base*.5*uGlow*h,face);
     col+=c*exp(-t*.045);
   }
-  col+=mix(uB,vec3(1),.45)*(1.-exp(-t*t*.0006))*(.14+.3*uBass+.45*uGlow+.35*uTension);   // light at the far end
+  col+=mix(uB,vec3(1),.45)*(1.-exp(-t*t*.0006))*(.14+.3*uBass+.34*uGlow+.35*uTension);   // light at the far end
   float R=length(uv), an=atan(uv.y,uv.x)/TAU+.5;                    // star streaks
   for(int i=0;i<2;i++){
     float N=40.+34.*float(i), id=floor(an*N), rn=hash(vec2(id,float(i)*7.+1.));

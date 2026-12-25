@@ -3,7 +3,7 @@ export const RATE = 48000;
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 * 2 - 1;
 const hz = n => 440 * 2 ** ((n - 69) / 12);
 
-class Song {
+export class Song {
   constructor(name, bpm, bars){ this.name = name; this.bpm = bpm; this.b = 60 / bpm; this.len = bars * 4 * this.b + 1; this.x = new Float32Array(Math.ceil(this.len * RATE)); this.kicks = []; this.lows = []; this.snares = []; this.drops = []; }
   add(t, d, f){ const s = Math.round(t * RATE), n = Math.min(this.x.length - s, d * RATE | 0); for (let i = 0; i < n; i++) this.x[s + i] += f(i / RATE); }
   kick(t, g = .8){ this.kicks.push(t); let ph = 0; this.add(t, .3, u => { ph += (48 + 130 * Math.exp(-u * 32)) / RATE; return g * (Math.sin(2 * Math.PI * ph) * Math.exp(-u * 11) + .12 * rnd() * Math.exp(-u * 300)) * Math.min(1, u * 900); }); }
@@ -15,7 +15,7 @@ class Song {
   riser(t, d, g = .22){ let lp = 0; this.add(t, d, u => { const k = u / d, r = rnd(); lp += (r - lp) * (.9 - .8 * k); return g * k * k * (r - lp) * 1.4 + g * .3 * k * Math.sin(2 * Math.PI * (300 * u + 900 * u * k)); }); }
   done(){ let m = 0; for (const v of this.x) m = Math.max(m, Math.abs(v)); for (let i = 0; i < this.x.length; i++) this.x[i] = Math.tanh(this.x[i] / m * 2.2) * .93; return this; }
 }
-const chord = i => [[57, 60, 64], [53, 57, 60], [55, 60, 64], [55, 59, 62]][i & 3];
+export const chord = i => [[57, 60, 64], [53, 57, 60], [55, 60, 64], [55, 59, 62]][i & 3];
 
 function dance(name, bpm, { sub = 33, swing = 0, gap = 0, half = false, brk = false, wob = 0, rumble = false }){
   const s = new Song(name, bpm, 32), b = s.b, bar = 4 * b;

@@ -37,7 +37,7 @@ Every part of the music has its own reaction: kicks punch the camera in and send
 - **Bluetooth:** wireless headphones play sound late, often by 100 to 300 ms. Tap the screen, choose **Sync** and tap along with the beat you hear. The app works out the delay and remembers it for that device. You can also drag the Timing slider.
 - **Phone speaker and wired:** steady beats are predicted from the tempo, to cancel the time a frame takes to reach the screen.
 
-`node tests/sync.mjs` scores this against original test songs with known beats and drops. The build runs it and won't publish if timing gets worse.
+`node tests/sync.mjs` scores this against original test songs with known beats and drops. `node tests/hard.mjs` covers awkward cases such as pauses, volume changes and human drumming. The build runs it and won't publish if timing gets worse.
 
 ## Web version
 

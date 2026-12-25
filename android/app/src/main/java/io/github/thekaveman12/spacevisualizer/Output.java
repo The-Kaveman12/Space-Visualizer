@@ -79,7 +79,7 @@ final class Output {
 
     /** Plays a second of silence and asks Android when each part of it reached the ear. */
     @SuppressLint("NewApi")
-    private void measure() {
+    private synchronized void measure() {
         AudioTrack t = null;
         try {
             int rate = 48000, size = Math.max(9600, AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT));

@@ -181,12 +181,12 @@ vec3 scene(vec2 uv){
   orbit(uv,12.-1.3*uBeat-1.2*uRush+1.6*uTension,uTime*.045,.2+.1*sin(uTime*.07),.42+.12*sin(uTime*.05),1.42,ro,v);
   p=ro+v*2.;
   vec3 L=cross(p,v), col=vec3(0); float h2=dot(L,L), T=1., near=99.; bool fell=false;
-  for(int i=0;i<125;i++){
+  for(int i=0;i<105;i++){
     float r2=dot(p,p), r=sqrt(r2);
     if(r<1.){ fell=true; break; }
     if((r>13.&&dot(p,v)>0.)||T<.03) break;
     float rho=length(p.xz), y=abs(p.y);
-    float dt=min(clamp(mix(.065,.14,smoothstep(1.8,4.5,r))*r,.05,.7),.2+.5*rho);
+    float dt=min(clamp(.14*r,.05,.7),.2+.5*rho);
     v+=-1.5*h2*p/(r2*r2*r)*dt;
     vec3 q=p+v*dt; near=min(near,length(p+v*clamp(-dot(p,v)/dot(v,v),0.,dt)));
     float jw=.16+.05*y;                      // polar jets carry bass pulses
@@ -1022,22 +1022,31 @@ canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); console.w
 const HEAD = '#version 300 es\nprecision highp float;precision highp int;precision highp sampler3D;\n';
 const FULL = HEAD + 'void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}';
 const src = id => $(id).textContent;
-function program(vs, fs){
-  const p = gl.createProgram();
-  for (const [type, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
-    const o = gl.createShader(type); gl.shaderSource(o, s); gl.compileShader(o);
-    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o));
-    gl.attachShader(p, o);
-  }
-  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+const lazy = gl.getExtension('KHR_parallel_shader_compile');
+/* Hands the shaders to the driver without waiting for it. finish() waits, and reads the result. */
+function begun(vs, fs){
+  const p = gl.createProgram(), parts = [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].map(([type, s]) => { const o = gl.createShader(type); gl.shaderSource(o, s); gl.compileShader(o); gl.attachShader(p, o); return o; });
+  gl.linkProgram(p); return { p, parts };
+}
+const done = b => !lazy || gl.getProgramParameter(b.p, lazy.COMPLETION_STATUS_KHR);
+function finish({ p, parts }){
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(parts.map(o => gl.getShaderInfoLog(o)).join('') + gl.getProgramInfoLog(p));
+  parts.forEach(o => gl.deleteShader(o));
   const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < n; i++) { const k = gl.getActiveUniform(p, i).name; u[k] = gl.getUniformLocation(p, k); }
   return { p, u };
 }
-const sceneProgram = s => s.prog ??= program(FULL, HEAD + src('common') + (s.with ? src(s.with) : '') + src(s.id) + '\nvoid main(){ vec3 c=scene((gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y)); outColor=vec4(clamp(c,0.,30.),1.); }');
-const dustP = program(HEAD + src('common').replace('out vec4 outColor;', '') + src('dust-v'), HEAD + src('dust-f'));
+const program = (vs, fs) => finish(begun(vs, fs));
 const vertexCommon = src('common').replace('out vec4 outColor;', '');
-const pointProgram = s => s.pointProg ??= program(HEAD + vertexCommon + src(s.with) + src(s.with + '-v'), HEAD + src(s.with + '-f'));
+/* Starts whatever a scene needs. */
+function prepare(s){
+  if (s.prog || s.begun) return;
+  s.begun = [begun(FULL, HEAD + src('common') + (s.with ? src(s.with) : '') + src(s.id) + '\nvoid main(){ vec3 c=scene((gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y)); outColor=vec4(clamp(c,0.,30.),1.); }')];
+  if (s.with) s.begun.push(begun(HEAD + vertexCommon + src(s.with) + src(s.with + '-v'), HEAD + src(s.with + '-f')));
+}
+const ready = s => !!s.prog || !!s.begun && s.begun.every(done);
+function sceneProgram(s){ if (!s.prog) { prepare(s); const [a, b] = s.begun.map(finish); s.prog = a; s.pointProg = b; s.begun = null; } return s.prog; }
+const dustP = program(HEAD + vertexCommon + src('dust-v'), HEAD + src('dust-f'));
 const blurP = program(FULL, HEAD + 'uniform vec2 uP;' + src('blur-f'));
 const eyeP = program(FULL, HEAD + 'uniform sampler2D uT; out vec4 o; void main(){ o=vec4(textureLod(uT,vec2(.5),12.).rgb,.04); }');
 const postP = program(FULL, HEAD + src('post-f'));
@@ -1074,7 +1083,7 @@ const view = {
   colors: PALETTES[0].map(c => [...c]), auto: true, sceneAge: 0, kal: 0, kalOn: false,
   calm: store.get('calm') === '1' || (store.get('calm') === null && matchMedia('(prefers-reduced-motion:reduce)').matches),
   look: [0, 0], vel: [0, 0], idle: 9, time: 20, flow: 5, shocks: [1, 1, 1, 1], shockI: 0,
-  row: 0, rowT: 0, spin: 1, twist: 0, lastShock: 9, dropPal: 0, pixels: 420000, slow: 0, fast: 0, ceiling: 1500000, avg: 16
+  row: 0, rowT: 0, spin: 1, twist: 0, lastShock: 9, dropPal: 0, pixels: 300000, slow: 0, fast: 0, ceiling: 1500000, avg: 16
 };
 try { if (sessionStorage.getItem('sv-gentle')) { view.pixels = 60000; view.ceiling = 300000; } } catch {}   // the graphics chip gave up last time
 const rowBuf = new Uint8Array(BANDS);
@@ -1113,7 +1122,7 @@ function go(i){
 /* The drop: jump straight to a new scene (or new colours) at full warp, with every shockwave at once. */
 function onDrop(){
   const v = view; if (v.calm) return; shock(); shock();
-  if (v.auto && v.sceneAge > 12 && SCENES[(v.want + 1) % SCENES.length].prog) { go(v.want + 1); arrive(); } else v.dropPal = v.dropPal ? 0 : 2;
+  if (v.auto && v.sceneAge > 12 && ready(SCENES[(v.want + 1) % SCENES.length])) { go(v.want + 1); arrive(); } else v.dropPal = v.dropPal ? 0 : 2;
   v.warp = .95; v.warpDir = -1;
 }
 
@@ -1175,7 +1184,7 @@ function blur(from, to, dx, dy, cut){
   gl.uniform1f(blurP.u.uCut, cut); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 function draw(){
-  const v = view, dpr = Math.min(devicePixelRatio || 1, 2);
+  const v = view, dpr = Math.min(devicePixelRatio || 1, v.pixels > 260000 ? 2 : v.pixels > 130000 ? 1.5 : 1);   // the final pass shrinks on slow phones too
   const W = Math.max(2, Math.round(innerWidth * dpr)), H = Math.max(2, Math.round(innerHeight * dpr));
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   const k = Math.min(1, Math.sqrt(v.pixels / (W * H))), w = Math.max(2, Math.round(W * k)), h = Math.max(2, Math.round(H * k));
@@ -1185,7 +1194,7 @@ function draw(){
 
   gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, main.fbo); gl.viewport(0, 0, w, h);
   const s = SCENES[v.scene]; common(sceneProgram(s), w, h); gl.drawArrays(gl.TRIANGLES, 0, 3);
-  for (const [P, n] of [[s.dust && dustP, s.dust], [s.points && pointProgram(s), s.points]]) if (P) {
+  for (const [P, n] of [[s.dust && dustP, s.dust], [s.points && s.pointProg, s.points]]) if (P) {
     common(P, w, h); gl.uniform1f(P.u.uAspect, w / h); gl.uniform1f(P.u.uPx, Math.min(w, h)); gl.uniform1f(P.u.uAway ?? null, s.back ? -1 : 1);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArrays(gl.POINTS, 0, n); gl.disable(gl.BLEND);
   }
@@ -1213,7 +1222,7 @@ function tune(ms){
   if (v.fast > 1800) { v.pixels = Math.min(v.ceiling, v.pixels * 1.18); v.fast = 0; }
 }
 
-let last = 0, running = true, precompiled = 0;
+let last = 0, running = true;
 function loop(now){
   if (!running) return; requestAnimationFrame(loop);
   const ms = Math.max(1, now - last); last = now; tune(ms);
@@ -1330,10 +1339,15 @@ addEventListener('keydown', e => {
   if (k) { $(k).click(); showBar(2500); }
 });
 
-// Compile the remaining scenes one at a time, so the first picture appears right away.
+// Get the next scene ready while there is time to spare, so changing scenes never stalls the music.
 sceneProgram(SCENES[0]);
-const warmUp = () => { if (++precompiled < SCENES.length) { { const s = SCENES[precompiled]; sceneProgram(s); if (s.with) pointProgram(s); } setTimeout(warmUp, 250); } };
-setTimeout(warmUp, 600);
+function warmUp(){
+  const near = SCENES.map((_, i) => SCENES[(view.want + i) % SCENES.length]), busy = near.find(s => s.begun), next = near.find(s => !s.prog);
+  if (busy) { if (done(busy.begun[0]) && ready(busy)) sceneProgram(busy); }
+  else if (next && (view.avg < 45 || next === near[1] && audio.kind)) prepare(next);
+  if (next) setTimeout(warmUp, 350);
+}
+setTimeout(warmUp, 1500);
 window.viz = { audio, view, step, draw, go, shock, SCENES, sceneProgram, arrive, caption, pause(){ running = false; } };
 requestAnimationFrame(t => { last = t; loop(t); });
 }

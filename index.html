@@ -946,7 +946,7 @@ function draw(){
   const k = Math.min(1, Math.sqrt(v.pixels / (W * H))), w = Math.max(2, Math.round(W * k)), h = Math.max(2, Math.round(H * k));
   size(main, w, h);
   const q = n => [Math.max(2, Math.round(w / n)), Math.max(2, Math.round(h / n))];
-  size(g1, ...q(3)); size(g1b, ...q(3)); size(g2, ...q(9)); size(g2b, ...q(9));
+  size(g1, ...q(3)); size(g1b, ...q(3)); size(g2, ...q(9)); size(g2b, ...q(9)); size(eye, 1, 1);
 
   gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, main.fbo); gl.viewport(0, 0, w, h);
   const s = SCENES[v.scene]; common(sceneProgram(s), w, h); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -959,7 +959,7 @@ function draw(){
 
   bind(0, g2.tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D);
   // The eye adapts over a second or so. Instant exposure would cancel out every flash of light.
-  size(eye, 1, 1); gl.bindFramebuffer(gl.FRAMEBUFFER, eye.fbo); gl.viewport(0, 0, 1, 1); gl.useProgram(eyeP.p); gl.uniform1i(eyeP.u.uT, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, eye.fbo); gl.viewport(0, 0, 1, 1); gl.useProgram(eyeP.p); gl.uniform1i(eyeP.u.uT, 0);
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(postP.p); bind(4, eye.tex);
   bind(0, main.tex); bind(2, g1.tex); bind(3, g2.tex); const u = postP.u;

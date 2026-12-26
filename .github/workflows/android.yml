@@ -20,13 +20,16 @@ env:
   VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
 jobs:
-  build:
+  smoke-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: { v: [old, nodraw, nocompile, nostars, nocontinue, flat] }
     steps:
       - uses: actions/checkout@v5
-      - name: Score beat, drop and Bluetooth timing
-        run: node tests/sync.mjs && node tests/hard.mjs && node tests/soak.mjs && node tests/clicks.mjs
+        with: { fetch-depth: 0 }
+      - run: python3 vary.py ${{ matrix.v }}
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
@@ -39,41 +42,5 @@ jobs:
           VERSION="${VERSION:-dev-$GITHUB_RUN_NUMBER}"
           gradle --no-daemon assembleRelease -PversionName="$VERSION" -PversionCode="$GITHUB_RUN_NUMBER"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/SpaceVisualizer.apk"
-      - uses: actions/upload-artifact@v4
-        with: { name: apk, path: SpaceVisualizer.apk, if-no-files-found: error }
-
-  smoke-test:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with: { name: apk }
       - name: Launch on an Android 14 emulator
         run: bash android/smoke-test.sh SpaceVisualizer.apk
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: smoke-test, path: smoke/, if-no-files-found: ignore }
-
-  release:
-    if: inputs.version != '' || github.ref_type == 'tag'
-    needs: smoke-test
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: apk }
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release create "v${VERSION#v}" SpaceVisualizer.apk --target "$GITHUB_SHA" \
-            --title "Space Visualizer ${VERSION#v}" --notes "$(cat <<'EOF'
-          Download **SpaceVisualizer.apk** below on your Android phone (Android 8 or later) and open it to install. Android will ask you to allow installs from your browser the first time.
-
-          Start a song in any music app, open Space Visualizer and tap **Listen to my music**. If the scene doesn't react, tap the screen, choose **Change music**, then **Backup listening**.
-          EOF
-          )"

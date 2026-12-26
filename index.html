@@ -54,7 +54,7 @@ h1{font-size:clamp(38px,11vw,56px);line-height:1;font-weight:700;letter-spacing:
 #checkinfo td:first-child{color:var(--dim);width:32%;padding-right:10px}#checkscenes td+td{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:8px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.two button{background:#ffffff1c;font-weight:600}
 #syncbox{padding:4px 0 2px}#syncbox small{display:block;color:var(--dim);font-size:13px;min-height:19px}
-#tapbeat{width:100%;min-height:72px;font-weight:700;background:rgba(255,178,122,calc(.16 + .8*var(--k,0)));touch-action:none;user-select:none;-webkit-user-select:none}
+#tapbeat{width:100%;min-height:72px;font-weight:700;background:rgba(255,178,122,calc(.12 + .5*var(--k,0)));touch-action:none;user-select:none;-webkit-user-select:none}
 output{min-width:62px;text-align:end;font-variant-numeric:tabular-nums;color:var(--ink)}
 label{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--dim)}
 input[type=range]{flex:1;min-width:0;height:44px;accent-color:var(--hot)}
@@ -102,7 +102,7 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
   <div id="syncbox" hidden>
     <div id="guide" hidden><h2>Sync your headphones</h2><p id="guidetext"></p></div>
     <button id="tapbeat">Tap here on each beat you hear</button>
-    <label for="offset">Timing <input id="offset" type="range" min="-200" max="600" step="5"> <output id="offsetval"></output></label>
+    <label for="offset">Timing <input id="offset" type="range" min="-400" max="650" step="5"> <output id="offsetval"></output></label>
     <div class="two" id="syncask" hidden><button id="syncno">No, try another</button><button id="syncyes">Yes, it matches</button></div>
     <small id="syncinfo"></small>
     <button id="synclater" hidden>Not now</button>
@@ -920,7 +920,7 @@ function matchTaps(taps, onsets, guess, all){
   // Music repeats, so several delays can fit. Collect every good one, the most likely first.
   const peaks = at.filter((p, i) => p.raw > .2 && at.slice(Math.max(0, i - 12), i + 13).every(q => q.raw <= p.raw)).map(p => {
     const near = taps.map(t => onsets.map(o => t - o.t - p.d).reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a, 9)).filter(x => Math.abs(x) < .09).sort((a, b) => a - b);
-    return { d: p.d + (near[near.length >> 1] || 0), hits: near.length, score: p.raw - Math.abs(p.d - guess) * .8 };
+    return { d: p.d + (near[near.length >> 1] || 0), hits: near.length, score: p.raw - Math.abs(p.d - guess) * 1.1 };
   }).filter(p => p.hits >= taps.length * .6).sort((a, b) => b.score - a.score).filter((p, i, L) => L.findIndex(q => Math.abs(q.d - p.d) < .06) === i);
   return all ? peaks.map(p => p.d) : peaks.length ? peaks[0].d : null;
 }
@@ -1538,7 +1538,7 @@ $('synclater').onclick = () => { closeGuide(); toast('You can do this any time: 
 function showOffset(){
   const ms = Math.round(audio.offset() * 1000); $('offset').value = ms; $('offsetval').textContent = (ms > 0 ? '+' : '') + ms + ' ms';
 }
-function setOffset(ms){ store.set(audio.syncKey(), Math.round(clamp(ms, -200, 600))); showOffset(); }
+function setOffset(ms){ store.set(audio.syncKey(), Math.round(clamp(ms, -400, 650))); showOffset(); }
 function onRoute(){
   taps = []; showOffset();
   if (guided) closeGuide(); wantGuide = audio.route.bluetooth && store.get(audio.syncKey()) === null && +(store.get('asked-' + audio.route.id) || 0) < 3;

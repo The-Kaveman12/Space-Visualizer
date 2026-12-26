@@ -96,7 +96,7 @@ final class AudioTap {
         private boolean heard;
         volatile boolean boosted;
         volatile float peakDb = -96;
-        volatile int repeats;
+        volatile int repeats, readings;
 
         Worker() { super("audio-tap"); }
         abstract boolean step() throws InterruptedException;
@@ -145,6 +145,7 @@ final class AudioTap {
                 // When its feed stalls, Android returns the last sound again. Passing that on would look like a held note.
                 boolean same = Arrays.equals(wave, before);
                 System.arraycopy(wave, 0, before, 0, wave.length);
+                readings++;
                 if (same && !flat(wave)) { repeats++; sleep(4); return true; }
                 for (byte b : wave) peak = Math.max(peak, Math.abs((b & 255) - 128));
                 float gain = 1 / 128f;
@@ -183,7 +184,7 @@ final class AudioTap {
             v.setScalingMode(on ? Visualizer.SCALING_MODE_NORMALIZED : Visualizer.SCALING_MODE_AS_PLAYED);
             Log.i(TAG, "quiet boost " + on);
         }
-        @Override void close() { try { v.setEnabled(false); } catch (RuntimeException ignored) { } v.release(); }
+        @Override void close() { Log.i(TAG, "direct listening ended, " + readings + " readings, " + repeats + " repeats"); try { v.setEnabled(false); } catch (RuntimeException ignored) { } v.release(); }
     }
 
     private static final class CaptureWorker extends Worker {

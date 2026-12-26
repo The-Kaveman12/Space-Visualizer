@@ -46,12 +46,14 @@ done
 # Play a ringtone from outside the app, to check that another program's sound is heard.
 SONG=$(adb shell 'ls /product/media/audio/ringtones/*.ogg /system/media/audio/ringtones/*.ogg 2>/dev/null' | tr -d '\r' | head -1 || true)
 echo "Playing: $SONG"
-adb shell "timeout 12 stagefright -a -o '$SONG'" 2>&1 | tail -5 || true
+adb shell "timeout 12 stagefright -a -o '$SONG'; echo player exit \$?" 2>&1 | tail -5 || true
+if ! app_log | grep -q "hearing audio"; then echo "Nothing heard yet, playing it again"; adb shell "timeout 14 stagefright -a -o '$SONG'; echo player exit \$?" 2>&1 | tail -3 || true; fi
+if app_log | grep -q "hearing audio"; then echo "Direct listening heard another program."; else echo "::warning::Direct listening heard nothing"; fi
 adb exec-out screencap -p > smoke/2-listening.png
 adb logcat -d > smoke/logcat.txt
 # Backup listening: allow the capture prompt in advance, restart, and tap its button (lower left of the main one).
 adb shell appops set $PKG PROJECT_MEDIA allow
-adb shell am force-stop $PKG; READY=$(app_log | grep -c "note: ready" || true)
+adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am force-stop $PKG; READY=$(app_log | grep -c "note: ready" || true)
 adb shell am start -W -n $PKG/.MainActivity
 for _ in $(seq 60); do [ "$(app_log | grep -c "note: ready" || true)" -gt "$READY" ] && break; sleep 3; done
 sleep 30

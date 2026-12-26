@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { v: [new1, new2, new3, new4, new5, new6, old1, old2, old3, old4] }
+      matrix: { v: [new1k, new2k, new3k, new4k, new5, new6, old1k, old2k, old3k, old4] }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
@@ -43,4 +43,4 @@ jobs:
           gradle --no-daemon assembleRelease -PversionName="$VERSION" -PversionCode="$GITHUB_RUN_NUMBER"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/SpaceVisualizer.apk"
       - name: Launch on an Android 14 emulator
-        run: bash android/smoke-test.sh SpaceVisualizer.apk
+        run: bash android/smoke-test.sh SpaceVisualizer.apk ${{ matrix.v }}

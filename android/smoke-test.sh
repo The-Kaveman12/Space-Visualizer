@@ -6,9 +6,9 @@ mkdir -p smoke; exec 3>&1
 stopped() {
   exec >&3 2>&1                                    # the failing command may have been writing to a file
   echo "::error::Stopped at line $1: $2"; trap - ERR; set +e
-  if [ -n "${EMU:-}" ] && ! kill -0 "$EMU" 2>/dev/null && false; then
+  if [ -n "${EMU:-}" ] && ! kill -0 "$EMU" 2>/dev/null && [ -z "${RETRIED:-}" ]; then
     echo "::warning::The emulator itself crashed, which is not the app's doing. Starting over once."
-    "$(type -P adb)" kill-server; sleep 5; RETRIED=1 exec bash "$0" "$APK"
+    "$(type -P adb)" kill-server; sleep 5; echo EMULATOR-DIED; exit 1
   fi
   echo "--- last steps"; tail -4 smoke/steps.txt; echo "--- phone log"; timeout 20 "$(type -P adb)" logcat -d 2>/dev/null | grep -E "SpaceVisualizer|ANR|Watchdog|FATAL|audioserver" | tail -25 | cut -c1-240
   pgrep -fa 'qemu|emulator' | cut -c1-120; free -m | head -2; sudo dmesg | grep -i -E 'killed|oom|segfault|qemu' | tail -5; echo "--- emulator log"; grep -v -i 'unknown opcode' smoke/emulator.txt | tail -25 | cut -c1-240
@@ -35,11 +35,19 @@ adb shell am start -W -n $PKG/.MainActivity
 app_log() { adb logcat -d -s SpaceVisualizer:V AndroidRuntime:E chromium:I; }
 wait_for() { for _ in $(seq "$2"); do app_log | grep -q "$1" && return 0; sleep 3; done; return 1; }
 
-report() { adb shell pidof $PKG || echo GONE; adb logcat -b crash -d | tail -45 | cut -c1-190; adb logcat -d | grep -E "ActivityManager.*($PKG|Killing)|lowmemorykiller|am_kill|Process .*has died" | tail -8 | cut -c1-200; }
-for n in $(seq 5); do
-  if [ $n = 1 ]; then READY=0; fi
-  for _ in $(seq 40); do [ "$(app_log | grep -c "note: ready" || true)" -gt "$READY" ] && break; sleep 2; done
-  sleep 25; if adb shell pidof $PKG > /dev/null; then echo "OPENING $n ALIVE"; else echo "OPENING $n GONE"; report; fi
-  adb shell am force-stop $PKG; sleep 2; READY=$(app_log | grep -c "note: ready" || true); adb shell am start -n $PKG/.MainActivity > /dev/null
+wait_for "page ready" 30 || echo "The page did not finish loading"
+wait_for "note: ready" 60 || echo "The graphics were not ready in time"
+sleep 20
+V=$2; adb root > /dev/null 2>&1 || true; sleep 5; adb wait-for-device
+H=$(adb shell dumpsys window displays | grep -oE 'cur=[0-9]+x[0-9]+' | sed -n '1s/.*x//p'); Y=$((H - 643))
+for n in 1 2 3; do
+  case $V in *k) adb shell am force-stop com.google.android.gms; sleep 3;; *) adb shell am force-stop $PKG; sleep 2;; esac
+  echo "ROUND $n app after: $(adb shell pidof $PKG || echo gone) load $(adb shell cat /proc/loadavg)"
+  READY=$(app_log | grep -c "note: ready" || true); T0=$(date +%s); adb shell am start -W -n $PKG/.MainActivity > /dev/null
+  for _ in $(seq 60); do [ "$(app_log | grep -c "note: ready" || true)" -gt "$READY" ] && break; sleep 2; done; echo "ROUND $n ready after $(( $(date +%s) - T0 )) s"
+  L=$(app_log | grep -c "direct listening started" || true); T0=$(date +%s); for _ in 1 2 3 4; do adb shell input tap 540 $Y; for _ in 1 2 3 4 5; do sleep 3; [ "$(app_log | grep -c "direct listening started" || true)" -gt "$L" ] && break 2; done; done
+  echo "ROUND $n listening $([ "$(app_log | grep -c "direct listening started" || true)" -gt "$L" ] && echo yes || echo NO) after $(( $(date +%s) - T0 )) s, focus $(adb shell dumpsys window | grep mCurrentFocus | head -1 | cut -c1-120)"
 done
-report; echo SURVIVED
+echo "ANRS $(adb logcat -d | grep -c "ANR in" || true)"; adb logcat -d | grep -A 14 "ANR in" | cut -c1-200 | head -70
+for f in $(adb shell ls -t /data/anr 2>/dev/null | tr -d '\r' | head -3); do echo "TRACE $f"; adb shell cat /data/anr/$f | grep -A 40 "Cmd line: $PKG" | head -3; adb shell cat /data/anr/$f | grep -A 34 '^"main"' | head -36 | cut -c1-170; done
+echo FINISHED

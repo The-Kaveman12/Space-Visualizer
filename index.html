@@ -28,7 +28,7 @@ h1{font-size:clamp(38px,11vw,56px);line-height:1;font-weight:700;letter-spacing:
 .go{display:grid;gap:10px;pointer-events:auto}
 .go button{background:#ffffff1c;padding:12px 18px;font-weight:600;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .go .main{background:var(--hot);color:#1d0d04;min-height:54px}
-.app .go{grid-template-columns:repeat(2,minmax(0,1fr))}.app .go .main,.app .go small{grid-column:1/-1}
+.app .go{grid-template-columns:repeat(2,minmax(0,1fr))}.app .go>.main,.app .go small{grid-column:1/-1}
 .app .go button{padding-inline:8px}
 .go small{color:var(--dim);font-size:13px;text-align:center;margin-top:4px}
 @media (max-height:500px) and (orientation:landscape){
@@ -44,9 +44,18 @@ h1{font-size:clamp(38px,11vw,56px);line-height:1;font-weight:700;letter-spacing:
 .tog{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px auto 10px}
 .tog button{background:#ffffff1a;font-size:14px;font-weight:600;padding:0 4px}
 .tog button[aria-pressed=true]{background:var(--ink);color:#111}
-#checkup{width:100%;color:var(--dim);font-size:14px}#bar.guided .nav,#bar.guided .tog,#bar.guided #sensrow,#bar.guided #checkup{display:none}
-#bar.guided{background:linear-gradient(#0000,#000d 22%)}#guide h2{font-size:24px;line-height:1.15;margin:0 0 6px}#guide p{margin:0 0 12px;color:var(--dim)}
-#synclater{width:100%;color:var(--dim)}
+#checkup{width:100%;color:var(--dim);font-size:14px}
+#setupagain{width:100%;color:var(--dim);font-size:14px}
+#newdevice{background:#000a;border:1px solid var(--hot);border-radius:16px;padding:14px 16px;grid-column:1/-1}
+#newdevice div{display:grid;grid-template-columns:1.6fr 1fr;gap:10px}#newdevice:not([hidden])~.main{background:#ffffff1c;color:var(--ink)}
+#newdevice b{display:block;font-size:17px;margin-bottom:2px}#newdevice p{margin:0 0 10px;font-size:15px}
+#setup{position:fixed;inset:0;overflow-y:auto;background:#0b0808;padding:max(28px,6vh) 24px 28px;display:flex}
+#setup>div{width:100%;max-width:420px;margin:auto;text-align:center}#setup h2{font-size:28px;line-height:1.1;margin:0 0 10px;text-wrap:balance}
+#setup p{margin:0 auto 18px;color:var(--dim);max-width:34ch;min-height:3em}#setup .row{display:grid;gap:10px}
+#setup .row button{background:#ffffff1c;font-weight:600;padding:12px}#setup .row .main{background:var(--hot);color:#1d0d04;min-height:54px}#setup .row .quiet{background:none;color:var(--dim);font-weight:400}
+#pad{display:grid;place-items:center;width:min(64vw,250px,42vh);aspect-ratio:1;margin:4px auto 16px;border-radius:50%;font-size:19px;font-weight:700;line-height:1.25;padding:20px;touch-action:none;user-select:none;-webkit-user-select:none;
+  background:rgba(255,178,122,calc(.14 + .62*var(--k,0)));box-shadow:0 0 calc(70px*var(--k,0)) rgba(255,178,122,.7)}
+#dots{display:flex;justify-content:center;gap:9px;margin-bottom:18px;min-height:10px}#dots i{width:10px;height:10px;border-radius:50%;background:#ffffff2e}#dots i.on{background:var(--hot)}
 #check{position:fixed;inset:0;overflow-y:auto;background:#0b0808f2;padding:max(18px,3vh) 16px 20px}#check>div{max-width:520px;margin-inline:auto}
 #check h2{margin:0;font-size:24px}#check p{margin:4px 0 10px;color:var(--hot);font-size:15px;min-height:44px}
 #beatline{position:static;width:100%;height:75px;touch-action:auto;background:#ffffff0d;border-radius:10px}
@@ -74,6 +83,7 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
     <p>Play some music and fly through it. Seven scenes, all driven by the sound.</p>
   </header>
   <div class="go">
+    <div id="newdevice" hidden><b id="newname"></b><p>Bluetooth sound arrives late. Line it up once, before you play anything. It takes about 15 seconds.</p><div><button class="main" id="newgo">Set it up</button><button id="newlater">Not now</button></div></div>
     <button class="main" id="direct" hidden>Listen to my music</button>
     <button id="capture" hidden>Backup listening</button>
     <button class="main" id="mic">Listen to my music</button>
@@ -100,16 +110,20 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
     <button id="source">Change music</button>
   </div>
   <div id="syncbox" hidden>
-    <div id="guide" hidden><h2>Sync your headphones</h2><p id="guidetext"></p></div>
     <button id="tapbeat">Tap here on each beat you hear</button>
     <label for="offset">Timing <input id="offset" type="range" min="-400" max="650" step="5"> <output id="offsetval"></output></label>
     <div class="two" id="syncask" hidden><button id="syncno">No, try another</button><button id="syncyes">Yes, it matches</button></div>
     <small id="syncinfo"></small>
-    <button id="synclater" hidden>Not now</button>
+    <button id="setupagain" hidden>Set up with clicks instead</button>
   </div>
   <div id="sensrow"><label for="sens">Sensitivity <input id="sens" type="range" min="-18" max="18" value="0" step="1"></label></div>
   <button id="checkup">Check my phone</button>
 </section>
+<section id="setup" hidden aria-label="Set up this device"><div>
+  <h2 id="setuptitle"></h2><p id="setupsay" role="status"></p>
+  <button id="pad" hidden></button><div id="dots" hidden></div>
+  <div class="row" id="setuprow"></div>
+</div></section>
 <section id="check" hidden aria-label="Check my phone"><div>
   <h2>Check my phone</h2>
   <p id="checksay"></p>
@@ -913,6 +927,34 @@ class Stage {
   }
 }
 
+/* Setting up a new speaker or pair of headphones. The app plays slow, even clicks, hears them itself the way it hears
+   music, and the listener taps along. Clicks are further apart than any real delay, so only one answer can fit. */
+class ClickSetup {
+  constructor(){ this.period = 1.2; this.heard = []; this.taps = []; this.low = 0; this.was = -140; }
+  hear(t, db){
+    let p = 0; for (let i = 0; i < 64; i++) p += 10 ** (db[i] / 10);
+    const loud = 10 * Math.log10(p + 1e-14); this.top = Math.max((this.top ?? -60) - .02, loud);
+    if (loud < this.top - 22 || loud < -70) this.low ||= t;
+    else if (loud > this.top - 14) { if (this.low && t - this.low > .2) { this.heard.push(t - .01); if (this.heard.length > 30) this.heard.shift(); } this.low = 0; }
+  }
+  /* Where in the cycle the clicks fall, from the agreement of everything heard. */
+  phase(){
+    if (this.heard.length < 3) return null; const P = this.period, last = this.heard[this.heard.length - 1];
+    const off = this.heard.slice(-10).map(t => { const x = (t - last) / P; return (x - Math.round(x)) * P; }).sort((a, b) => a - b), mid = off[off.length >> 1];
+    return off.filter(x => Math.abs(x - mid) < .04).length >= Math.min(3, off.length) ? last + mid : null;
+  }
+  tap(t){ this.taps.push(t); }
+  /* The delay between hearing a click in the app and hearing it in the ear. The first two taps are for finding the rhythm. */
+  result(){
+    const f = this.phase(); if (f === null || this.taps.length < 8) return null;
+    const P = this.period, d = this.taps.slice(2).map(t => { let x = (t - f) % P; if (x < 0) x += P; return x > .74 ? x - P : x; }).sort((a, b) => a - b);
+    const mid = d[d.length >> 1], good = d.filter(x => Math.abs(x - mid) < .09);
+    return { delay: good.reduce((a, x) => a + x, 0) / good.length, steady: good.length >= d.length * .7 && good.length >= 5 };
+  }
+  /* 1 on each click as the listener should hear it, fading after. */
+  flash(now, delay){ const f = this.phase(); if (f === null) return 0; const P = this.period; let x = (now - f - delay) % P; if (x < 0) x += P; return Math.exp(-x / .13); }
+}
+
 /* Tapping along: finds the one delay that best lines the taps up with what the app heard. */
 function matchTaps(taps, onsets, guess, all){
   const fit = d => { let s = 0; for (const t of taps) { let m = 0; for (const o of onsets) { const x = t - d - o.t; if (x < .12 && x > -.12) m = Math.max(m, o.power ** 2 * Math.exp(-((x / .035) ** 2))); } s += m; } return s / taps.length; };
@@ -952,6 +994,7 @@ function toast(msg, ms = 4200){
 
 /* ================================ AUDIO ================================ */
 const BANDS = 64, HISTORY = 128;
+let onSound = null;                    // also handed every slice of sound while a device is being set up
 const phone = window.SpaceAudio;      // present only inside the Android app, which hears the phone's own output
 let phoneReply = null;
 const audio = {
@@ -1035,10 +1078,10 @@ const audio = {
   },
 
   update(dt){
-    const now = this.clock();
+    const now = this.clock(); this.checkRoute(now);
     if (this.kind) {
-      this.checkRoute(now); const G = this.stage; G.engine.gate = this.gate();
-      for (const f of this.pull(now)) G.hear(f.t, f.db);
+      const G = this.stage; G.engine.gate = this.gate();
+      for (const f of this.pull(now)) { G.hear(f.t, f.db); onSound?.(f); }
       G.tick(now, this.delay());
       for (const k of ['spec', 'bass', 'mid', 'treb', 'level', 'tension', 'kick', 'glow', 'snare', 'hat', 'drop', 'rush', 'hits']) this[k] = G[k];
     } else {                                              // idle: a slow breath behind the start screen
@@ -1383,8 +1426,8 @@ function loop(now){
   const ms = Math.max(1, now - last); last = now; tune(ms); readClock();
   step(Math.min(Math.max(1, Math.round(ms / slot)) * slot, 100) / 1000);            // whole refreshes only, so motion never jitters
   const q = clockIn(); draw(); if (q) gl.endQuery(pace.timer.TIME_ELAPSED_EXT);
-  if (audio.quiet > 7) { audio.quiet = -25; toast(quietHelp(), 7000); }
-  syncPanel(); maybeGuide(); checkup(ms); caption(); hideSoon();
+  if (audio.quiet > 7 && !setup.on) { audio.quiet = -25; toast(quietHelp(), 7000); }
+  syncPanel(); setupTick(); checkup(ms); caption(); hideSoon();
 }
 
 function quietHelp(){
@@ -1414,7 +1457,7 @@ const release = e => {
   shock(); if (bar.classList.contains('off')) showBar(); else bar.classList.add('off');
 };
 canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
-for (const e of ['pointerdown', 'input']) bar.addEventListener(e, () => showBar(guided || !$('syncask').hidden ? 1e9 : 7000));
+for (const e of ['pointerdown', 'input']) bar.addEventListener(e, () => showBar($('syncask').hidden ? 7000 : 1e9));
 
 let wake;
 const keepAwake = async () => { try { wake = await navigator.wakeLock?.request('screen'); } catch {} };
@@ -1451,7 +1494,7 @@ if (phone) {
   $('capture').onclick = () => begin(() => audio.fromPhone('capture'), 'Listening. Tap for controls, drag to look around.');
   window.onSpaceAudio = r => {
     if (phoneReply) { phoneReply(r); phoneReply = null; }
-    else if (r === 'stopped' && (audio.kind === 'direct' || audio.kind === 'capture')) { audio.kind = audio.stop = null; start.classList.remove('gone'); toast('Listening stopped.'); }
+    else if (r === 'stopped' && !setup.on && (audio.kind === 'direct' || audio.kind === 'capture')) { audio.kind = audio.stop = null; start.classList.remove('gone'); toast('Listening stopped.'); }
   };
 }
 const press = (id, on) => $(id).setAttribute('aria-pressed', on);
@@ -1516,37 +1559,87 @@ $('source').onclick = () => { start.classList.remove('gone'); bar.classList.add(
 $('sens').value = audio.sens; $('sens').oninput = e => { audio.sens = +e.target.value; store.set('sens', audio.sens); };
 press('calm', view.calm); $('name').textContent = SCENES[0].name;
 /* Sync: tap along, or nudge by hand. Remembered for each speaker or pair of headphones. */
-let taps = [], guided = false, wantGuide = false, choices = [];
+let taps = [], choices = [];
 /* Several delays can fit the same taps, and only the listener knows which one is right. So show it and ask. */
-function askSync(){ $('syncask').hidden = false; $('tapbeat').textContent = 'Does this flash match the beat you hear?'; showBar(guided ? 1e9 : 30000); }
-$('syncyes').onclick = () => { $('syncask').hidden = true; $('tapbeat').textContent = 'Synced. Tap again any time'; toast(`Synced to ${audio.route.name}. This is remembered for next time.`); if (guided) closeGuide(); };
+function askSync(){ $('syncask').hidden = false; $('tapbeat').textContent = 'Does this flash match the beat you hear?'; showBar(30000); }
+$('syncyes').onclick = () => { $('syncask').hidden = true; $('tapbeat').textContent = 'Synced. Tap again any time'; toast(`Synced to ${audio.route.name}. This is remembered for next time.`); };
 $('syncno').onclick = () => {
   choices.shift(); if (choices.length) { setOffset((choices[0] - audio.known()) * 1000); askSync(); return; }
   $('syncask').hidden = true; setOffset(0); taps = []; $('tapbeat').textContent = "Let's try again. Tap on each beat you hear";
 };
-/* Bluetooth is always late, and the phone often doesn't know by how much. So the first time a pair is used,
-   ask for the tap-along as soon as there is a beat to tap to. */
-function maybeGuide(){
-  if (!wantGuide || guided || !audio.fromApp() || !start.classList.contains('gone') || !$('check').hidden) return;
-  const E = audio.stage.engine; if (E.tempo.sure < .6 || audio.stage.onsets.length < 12 || audio.tension > .2) return;
-  wantGuide = false; guided = true; store.set('asked-' + audio.route.id, +(store.get('asked-' + audio.route.id) || 0) + 1);
-  $('guidetext').textContent = `${audio.route.name} plays sound a little late, so the visuals run ahead of the music. Tap along with the beat you hear, and they'll line up. You only do this once.`;
-  bar.classList.add('guided'); $('guide').hidden = $('synclater').hidden = false; $('syncbox').hidden = false; $('tapbeat').textContent = 'Tap here on each beat you hear'; taps = []; showOffset(); showBar(1e9);
+/* ---- Setting up a device with clicks, before any music. Offered once per Bluetooth device, and from the Sync panel. */
+const setup = { on: false, step: '', was: null };
+const setupKey = () => 'setup-' + audio.route.id, dismissed = () => +(store.get('later-' + audio.route.id) || 0);
+function offerSetup(){
+  const isNew = !!phone?.clicks && audio.route.bluetooth && !store.get(setupKey()) && dismissed() < 3;
+  $('newdevice').hidden = !isNew; $('newname').textContent = `New device: ${audio.route.name}`; $('setupagain').hidden = !phone?.clicks;
+  if (setup.on && setup.device !== audio.route.id) endSetup('The sound moved to another device, so setup stopped.');
+  else if (isNew && !setup.on && start.classList.contains('gone') && $('check').hidden) openSetup();      // connected in the middle of listening
 }
-function closeGuide(){ guided = false; bar.classList.remove('guided'); $('guide').hidden = $('synclater').hidden = $('syncbox').hidden = $('syncask').hidden = true; $('sync').setAttribute('aria-expanded', false); bar.classList.add('off'); barUntil = 0; }
-$('synclater').onclick = () => { closeGuide(); toast('You can do this any time: tap the screen, then Sync.'); };
+function buttons(list){ $('setuprow').replaceChildren(...list.map(([text, act, kind]) => { const b = document.createElement('button'); b.textContent = text; b.className = kind || ''; b.onclick = act; return b; })); }
+function openSetup(){
+  Object.assign(setup, { on: true, step: 'intro', device: audio.route.id }); $('setup').hidden = false; $('pad').hidden = $('dots').hidden = true; bar.classList.add('off');
+  $('setuptitle').textContent = `Set up ${audio.route.name}`; $('setupsay').textContent = "You'll hear slow clicks. Tap along with them, and the visuals will line up with what you hear. Music pauses while you do this.";
+  buttons([['Play the clicks', playClicks, 'main'], ['Not now', () => { store.set('later-' + audio.route.id, dismissed() + 1); endSetup(); offerNothing(); }, 'quiet']]);
+}
+const offerNothing = () => { $('newdevice').hidden = true; };
+async function playClicks(){
+  buttons([]); $('setupsay').textContent = 'Getting ready.';
+  try { if (!audio.fromApp()) await audio.fromPhone('direct'); if (!phone.clicks(true)) throw new Error('busy'); }
+  catch (e) {
+    $('setupsay').textContent = e.message === 'denied' ? 'The app needs permission to hear your phone\'s sound. Nothing is recorded or saved.' : e.message === 'busy' ? 'Another app is using the sound, such as a call. Try again when it ends.' : "This phone doesn't allow direct listening, so clicks won't work. You can still use Sync during a song.";
+    buttons([['Try again', playClicks, 'main'], ['Close', () => endSetup(), 'quiet']]); return;
+  }
+  if (!setup.on) { phone.clicks(false); return; }
+  setup.run = new ClickSetup(); setup.told = false; onSound = f => setup.run?.hear(f.t, f.db); setup.step = 'tap'; setup.since = audio.clock(); setup.saved = audio.offset();
+  $('setupsay').textContent = 'Listen for the click, then tap with each one.'; $('pad').hidden = $('dots').hidden = false; $('pad').textContent = 'Tap with each click'; $('pad').style.setProperty('--k', 0);
+  $('dots').replaceChildren(...Array.from({ length: 8 }, () => document.createElement('i'))); buttons([['Stop', () => endSetup(), 'quiet']]);
+}
+$('pad').addEventListener('pointerdown', e => {
+  e.preventDefault(); if (setup.step !== 'tap') return; const S = setup.run, t = audio.clock() - Math.max(0, performance.now() - e.timeStamp) / 1000;
+  if (S.heard.length < 2) return; if (S.taps.length && t - S.taps[S.taps.length - 1] > 3.2) S.taps = [];
+  S.tap(t); [...$('dots').children].forEach((d, i) => d.classList.toggle('on', i < S.taps.length)); navigator.vibrate?.(8);
+  const r = S.result(); if (!r) return;
+  if (!r.steady) { if (S.taps.length < 14) $('setupsay').textContent = 'A little uneven. Keep going, a few more.'; else { S.taps = []; [...$('dots').children].forEach(d => d.classList.remove('on')); $('setupsay').textContent = "Let's start the count again. Tap exactly with the click."; } return; }
+  setup.delay = r.delay; setup.step = 'confirm'; $('dots').hidden = true; ask();
+});
+function ask(){
+  setup.delay = clamp(setup.delay, audio.known() - .4, audio.known() + .65);
+  $('pad').textContent = ''; $('setupsay').textContent = 'Watch and listen. Does the flash land on the click?';
+  buttons([['Yes, it matches', finishSetup, 'main'], ['The flash is early', () => { setup.delay += .03; ask(); }], ['The flash is late', () => { setup.delay -= .03; ask(); }], ['Tap again', playClicks, 'quiet']]);
+}
+function finishSetup(){
+  setOffset((setup.delay - audio.known()) * 1000); store.set(setupKey(), '1');
+  if (audio.kind === 'direct') store.set('sync-capture-' + audio.route.id, Math.round(clamp(setup.delay, -.4, .65) * 1000));      // Backup listening is off by the same amount
+  offerNothing(); endSetup(`${audio.route.name} is set up. Now start your music.`);
+  if (!start.classList.contains('gone')) { start.classList.add('gone'); view.sceneAge = 0; keepAwake(); }
+}
+function endSetup(say){
+  if (phone?.clicks) phone.clicks(false); setup.on = false; setup.step = ''; setup.run = null; onSound = null; $('setup').hidden = true; audio.quiet = -8;
+  if (!start.classList.contains('gone') && audio.fromApp() && say === undefined) { audio.stop?.(); audio.stop = audio.kind = null; }
+  if (audio.kind) { audio.stage = new Stage(audio.gate()); } if (say) toast(say, 6000);
+}
+function setupTick(){
+  if (!setup.on || !setup.run) return; const S = setup.run, now = audio.clock();
+  if (setup.step === 'tap' && S.heard.length < 2 && now - setup.since > 5) $('setupsay').textContent = audio.route.volume <= (audio.route.loudest || 25) * .12 ? 'The volume is very low. Turn it up until you hear the clicks.' : "The app can't hear its clicks yet. Check that the sound is on and the headphones are connected.";
+  else if (setup.step === 'tap' && S.heard.length === 2 && !S.taps.length) $('setupsay').textContent = 'Listen for the click, then tap with each one.';
+  if (S.heard.length === 3 && !setup.told) { setup.told = true; console.warn('clicks heard'); }
+  $('pad').style.setProperty('--k', setup.step === 'confirm' ? S.flash(now, setup.delay - .04).toFixed(3) : 0);
+}
+$('newgo').onclick = openSetup; $('newlater').onclick = () => { store.set('later-' + audio.route.id, dismissed() + 1); offerNothing(); };
+$('setupagain').onclick = () => { $('syncbox').hidden = true; $('sync').setAttribute('aria-expanded', false); openSetup(); };
 function showOffset(){
   const ms = Math.round(audio.offset() * 1000); $('offset').value = ms; $('offsetval').textContent = (ms > 0 ? '+' : '') + ms + ' ms';
 }
 function setOffset(ms){ store.set(audio.syncKey(), Math.round(clamp(ms, -400, 650))); showOffset(); }
 function onRoute(){
   taps = []; showOffset();
-  if (guided) closeGuide(); wantGuide = audio.route.bluetooth && store.get(audio.syncKey()) === null && +(store.get('asked-' + audio.route.id) || 0) < 3;
+  offerSetup();
 }
 $('sync').onclick = () => { const off = $('syncbox').hidden = !$('syncbox').hidden; $('sync').setAttribute('aria-expanded', !off); taps = []; $('tapbeat').textContent = 'Tap here on each beat you hear'; showOffset(); showBar(20000); };
 $('offset').oninput = e => setOffset(+e.target.value);
 $('tapbeat').addEventListener('pointerdown', e => {
-  e.preventDefault(); e.stopPropagation(); showBar(guided ? 1e9 : 20000); const t = audio.clock() - Math.max(0, performance.now() - e.timeStamp) / 1000;
+  e.preventDefault(); e.stopPropagation(); showBar(20000); const t = audio.clock() - Math.max(0, performance.now() - e.timeStamp) / 1000;
   if (!$('syncask').hidden) { $('syncask').hidden = true; taps = []; } if (taps.length && t - taps[taps.length - 1] > 2.5) taps = [];
   taps.push(t); if (taps.length < 8) { $('tapbeat').textContent = `Keep going: ${8 - taps.length} more`; return; }
   const d = matchTaps(taps.slice(-12), audio.stage.onsets, audio.known() + (audio.route.bluetooth && audio.kind === 'direct' ? .08 : 0), true);

@@ -44,7 +44,8 @@ final class Output {
     String json() {
         try {
             return new JSONObject().put("id", id).put("name", name).put("bluetooth", bluetooth).put("latency", latency)
-                .put("volume", audio.getStreamVolume(AudioManager.STREAM_MUSIC)).toString();
+                .put("volume", audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+                .put("loudest", audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).toString();
         } catch (JSONException e) { return "{}"; }
     }
 

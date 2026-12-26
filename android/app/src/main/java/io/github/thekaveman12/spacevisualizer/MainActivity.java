@@ -42,6 +42,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> files;
     private boolean direct;
     private Output output;
+    private Clicks clicks;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override protected void onCreate(Bundle state) {
@@ -54,6 +55,7 @@ public final class MainActivity extends Activity {
         }
         output = new Output(this);
         output.start();
+        clicks = new Clicks(this);
         // An even 60 frames a second looks smoother than an uneven 90 or 120, and runs cooler.
         WindowManager.LayoutParams pace = getWindow().getAttributes();
         pace.preferredRefreshRate = 60;
@@ -78,6 +80,7 @@ public final class MainActivity extends Activity {
     private final class Bridge {
         @JavascriptInterface public String frames() { return AudioTap.frames(); }
         @JavascriptInterface public String route() { return output.json(); }
+        @JavascriptInterface public boolean clicks(boolean on) { if (on) return clicks.start(); clicks.stop(); return true; }
         @JavascriptInterface public String about() {
             AudioManager audio = getSystemService(AudioManager.class);
             String heat = "";
@@ -206,12 +209,13 @@ public final class MainActivity extends Activity {
     }
 
     // Direct listening rests while the app is off screen and picks up again on return.
-    @Override protected void onStop() { super.onStop(); if (direct) AudioTap.stop(); }
+    @Override protected void onStop() { super.onStop(); clicks.stop(); if (direct) AudioTap.stop(); }
     @Override protected void onStart() { super.onStart(); if (direct && !AudioTap.startDirect()) { direct = false; report("stopped"); } }
 
     @Override protected void onDestroy() {
         stopListening();
         output.stop();
+        clicks.stop();
         CaptureService.listener = null;
         web.destroy();
         super.onDestroy();

@@ -36,10 +36,10 @@ Android puts all three behind the microphone permission. Sound is analyzed on th
 
 Every part of the music has its own reaction: kicks punch the camera in and send out a shockwave, snares twist the view, and hi-hats make the stars sparkle. Build-ups drain the colour and close in. A drop blows it open into a new scene.
 
-- **Bluetooth:** wireless headphones play sound late, often by 100 to 300 ms. Tap the screen, choose **Sync** and tap along with the beat you hear. The app asks for this itself the first time you use a new pair. It works out the delay and remembers it for that device. You can also drag the Timing slider.
+- **Bluetooth:** wireless headphones play sound late, often by 100 to 300 ms. The first time you connect a new pair, the app offers to set it up before you play anything: it plays slow clicks, you tap along, and it flashes with them so you can check the match. It takes about 15 seconds and is remembered for that device. To do it again, choose **Sync**, then **Set up with clicks instead**. For a quick touch-up during a song, tap along with the beat in **Sync** or drag the Timing slider.
 - **Phone speaker and wired:** steady beats are predicted from the tempo, to cancel the time a frame takes to reach the screen.
 
-`node tests/sync.mjs` scores this against original test songs with known beats and drops. `node tests/hard.mjs` covers awkward cases such as pauses, volume changes and human drumming, and `node tests/soak.mjs` plays an hour of music and feeds in broken input. `tests/real/` scores it on 34 freely licensed recordings, from punk to orchestral; the songs themselves are not included. The build runs it and won't publish if timing gets worse.
+`node tests/sync.mjs` scores this against original test songs with known beats and drops. `node tests/hard.mjs` covers awkward cases such as pauses, volume changes and human drumming, `node tests/clicks.mjs` checks the headphone setup against known delays, and `node tests/soak.mjs` plays an hour of music and feeds in broken input. `tests/real/` scores it on 34 freely licensed recordings, from punk to orchestral; the songs themselves are not included. The build runs it and won't publish if timing gets worse.
 
 **Something off?** Tap the screen and choose **Check my phone**. It runs every scene for a few seconds and shows the frame rate, picture detail, sound level, audio delay and detected beats on one screen, ready for a screenshot.
 

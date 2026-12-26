@@ -50,6 +50,20 @@ adb shell "timeout 12 stagefright -a -o '$SONG'; echo player exit \$?" 2>&1 | ta
 if ! app_log | grep -q "hearing audio"; then echo "Nothing heard yet, playing it again"; adb shell "timeout 14 stagefright -a -o '$SONG'; echo player exit \$?" 2>&1 | tail -3 || true; fi
 if app_log | grep -q "hearing audio"; then echo "Direct listening heard another program."; else echo "::warning::Direct listening heard nothing"; fi
 adb exec-out screencap -p > smoke/2-listening.png
+# Setting up a device with clicks: open Sync, choose clicks, and check that listening hears them.
+button() {   # text, then a fallback height in pixels
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+  local b; b=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
+  if [ -n "$b" ]; then read -r l t r m <<< "$b"; echo "$1 at $b"; adb shell input tap $(((l + r) / 2)) $(((t + m) / 2)); else echo "$1 guessed at $2"; adb shell input tap 540 "$2"; fi
+}
+for _ in 1 2 3; do
+  adb shell input tap 540 700; sleep 3; button "Sync" $((H - 373)); sleep 4
+  button "Set up with clicks instead" $((H - 352)); sleep 4; button "Play the clicks" $((H / 2 + 120))
+  wait_for "clicks started" 5 && break; adb shell input keyevent KEYCODE_ESCAPE; sleep 2
+done
+wait_for "clicks heard" 8 || true
+adb exec-out screencap -p > smoke/3-setup.png
+if app_log | grep -q "clicks heard"; then echo "Setup clicks were heard."; else echo "::warning::Setup clicks were not heard on the emulator"; fi
 adb logcat -d > smoke/logcat.txt
 # Backup listening: allow the capture prompt in advance, restart, and tap its button (lower left of the main one).
 adb shell appops set $PKG PROJECT_MEDIA allow

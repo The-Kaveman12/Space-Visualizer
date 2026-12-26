@@ -730,8 +730,8 @@ void main(){
 #ifdef GLASS
   vec2 to=f-uTouch.xy; float near=uTouch.z*exp(-dot(to,to)/(uPx*uPx*2600.)), melt=8.+26.*near;       // drops flow together around the finger
   vec3 g=vec3(1e4,0,0); vec4 tint=vec4(0); float half1=1e4;
-  for(int i=0;i<uN;i++){ vec2 far=abs(f-uBox[i].xy)-uBox[i].zw; if(max(far.x,far.y)>40.*uPx) continue;
-    vec3 e=drop(f,uBox[i],uRad[i])/vec3(uPx,1,1); float k=clamp(.5+.5*(g.x-e.x)/melt,0.,1.);
+  // No early exits in this loop: they crash the Android emulator's graphics, and phone drivers are no safer a bet.
+  for(int i=0;i<uN;i++){ vec3 e=drop(f,uBox[i],uRad[i])/vec3(uPx,1,1); float k=clamp(.5+.5*(g.x-e.x)/melt,0.,1.);
     g=vec3(mix(g.x,e.x,k)-melt*k*(1.-k),mix(g.yz,e.yz,k)); tint=mix(tint,uTint[i],k); half1=mix(half1,min(uBox[i].z,uBox[i].w)/uPx,k); }
   float inside=smoothstep(.5,-.5,g.x), shade=.26*exp(-max(g.x-1.,0.)/8.);
   if(g.x>=.5){ o=vec4(0,0,0,shade*uAlpha); return; }

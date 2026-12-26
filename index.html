@@ -497,23 +497,43 @@ vec3 scene(vec2 uv){
 // An endless pull-back. Five worlds, each about twenty times smaller than the one around it:
 // 0 planet, 1 solar system, 2 star cluster, 3 galaxy, 4 universe... which turns out to be a city light on the planet.
 // Every layer is drawn in its own coordinates, where radius 1 is its full size. px is the size of one pixel there.
-vec2 onOrbit(float k){
-  float a=uTime*.5/(k*.5+.6)+k*2.4; vec2 p=vec2(cos(a),sin(a)*.46)*.118*k; return p*rot(-.35);
+// x is a world's age: -1 far too big to see, 0 fills the view, 1 and beyond it is a speck inside the next.
+// Each world really sits inside the next: the city on the ground, the planet on its orbit in the light of its own sun,
+// the sun among the stars, the cluster in a spiral arm, the galaxy in a knot of the web.
+vec2 onOrbit(float k,float x){
+  float a=k==3.?-.55+.35*x:uTime*.3/(k*.5+.6)+k*2.4; vec2 p=vec2(cos(a),sin(a)*.46)*.118*k; return p*rot(-.35);
 }
-vec2 child(int i){ return i==0?vec2(.3,-.27):i==1?onOrbit(3.):i==2?vec2(.16,-.1):i==3?vec2(.4,.17):vec2(.14,-.12); }
+const vec3 CITY=vec3(.50,-.44,.746);                                  // our city, on the night side
+float turn(float x){ return -.75*smoothstep(-.35,1.3,x); }            // the planet turns only once it is a globe, so the city never slides away
+float spin(){ return uTime*.05+uFlow*.05; }
+vec2 inArm(){ float r=.36, a=log(r+.06)*4.4-spin(); return r*vec2(cos(a),sin(a)/1.75)*rot(-.5); }   // a place that rides along with a spiral arm
+vec2 child(int i,float x){ if(i==0){ vec3 c=CITY; c.xz*=rot(-turn(x)); return c.xy*.72; } return i==1?onOrbit(3.,x):i==2?vec2(.16,-.1):i==3?inArm():vec2(.14,-.12); }
+// Stars that keep drawing together as we back away, at every scale, so no stretch of the journey is empty. Further out they turn into galaxies.
+vec3 field(vec2 uv,float Z,float gal,float pix){
+  vec3 c=vec3(0);
+  for(int j=0;j<2;j++){
+    float u=Z*1.5+float(j)*.5, ph=fract(u), k=exp(ph*1.9), show=sin(ph*3.14159); show*=show; vec2 g=uv*k*4.6+float(j)*17.3+floor(u)*7.1, id=floor(g); vec3 h=hash3(vec3(id,float(j)+3.));
+    vec2 o=fract(g)-.5-(h.yz-.5)*.7; float big=step(h.x,.06), w=max(.026+.05*big,pix*k*4.6*.9); o*=rot(h.y*6.3); o.y*=1.+gal*1.6*h.z; float d=dot(o,o)/(w*w);
+    float s=hist(h.y,0.); c+=mix(vec3(1.,.96,.9),pal(h.z),.35+.3*gal)*step(h.x,.38)*show*(exp(-d)*(.10+.9*pow(h.y,6.)+1.3*s*s+.4*uHat*step(.75,h.z))+gal*big*exp(-d*.13)*.25);
+    vec2 n=texture(uNoise,vec3(uv*k*.75+float(j)*3.1,6.)/16.).rg; float m=n.g*n.g; c+=mix(uA,uC,smoothstep(.38,.62,n.r))*show*m*m*n.g*(.7+.6*uMid);
+  }
+  return c;
+}
 
-vec4 planet(vec2 q,float px){
-  const float R=.72; float r=length(q); vec3 L=normalize(vec3(-.62,.45,.42)), col=vec3(0); float al=0.;
+vec4 planet(vec2 q,float px,float x){
+  const float R=.72; float r=length(q); vec3 L=normalize(vec3(-normalize(onOrbit(3.,max(x,0.)))*.77,.42)), col=vec3(0); float al=0.;
   float a=smoothstep(R+px,R-px,r);
   if(a>0.){
-    vec3 n=vec3(q,sqrt(max(0.,R*R-r*r)))/R, m=n; m.xz*=rot(uTime*.04);
-    float h=fbm(m*2.3+4.)+.10*noise(m*34.)-.05, day=smoothstep(-.12,.45,dot(n,L)), land=smoothstep(.515,.535,h);
-    float w=fbm(m*1.7+vec3(uTime*.02,0,9.)), cl=smoothstep(.5,.74,fbm(m*vec3(3.4,5.4,3.4)+w*2.6+vec3(uTime*.03,0,0))+.05*noise(m*40.));
+    vec3 n=vec3(q,sqrt(max(0.,R*R-r*r)))/R, m=n; m.xz*=rot(turn(x)); vec3 mc0=m-CITY; float home=exp(-dot(mc0,mc0)*26.);
+    float h=fbm(m*2.3+4.)+.10*noise(m*34.)-.05+.13*home, day=smoothstep(-.12,.45,dot(n,L)), land=smoothstep(.515,.535,h);
+    float w=fbm(m*1.7+vec3(uTime*.02,0,9.)), cl=(1.-home)*smoothstep(.5,.74,fbm(m*vec3(3.4,5.4,3.4)+w*2.6+vec3(uTime*.03,0,0))+.05*noise(m*40.));
     vec3 sea=mix(vec3(.01,.07,.26),vec3(.02,.33,.48),smoothstep(.38,.52,h)), soil=mix(vec3(.13,.30,.09),vec3(.55,.38,.18),smoothstep(.55,.68,h));
     vec3 c=mix(sea,soil,land); vec3 H=normalize(L+vec3(0,0,1)); c+=(1.-land)*vec3(1.,.9,.7)*pow(max(0.,dot(n,H)),60.)*.9;
     c=mix(c,vec3(1.),cl*.88)*day*1.35;
     vec3 g=m*52., id=floor(g), hv=hash3(id); float hc=hv.x, lamp=smoothstep(.30,.0,length(fract(g)-.5-(hv.yzx-.5)*.55));   // cities dance to the pitch bands
-    c+=mix(vec3(1.,.72,.32),uA,.4)*lamp*step(.45,hc)*smoothstep(.5,.62,noise(m*5.)+.22*land)*land*(1.-day)*(1.-cl*.8)*(.5+6.*hist(fract(hc*7.),0.));
+    c+=mix(vec3(1.,.72,.32),uA,.4)*lamp*step(.45,hc)*smoothstep(.5,.62,noise(m*5.)+.22*land+.4*home)*land*(1.-day)*(1.-cl*.8)*(.5+6.*hist(fract(hc*7.),0.));
+    float near=smoothstep(.0016,.0002,px), orb=length(fract(g)-.5-(hv.yzx-.5)*.55); c+=mix(vec3(1.,.66,.30),pal(hc*3.),.35)*(exp(-orb*orb*34.)*.9+exp(-orb*9.)*.35)*step(.35,hc)*(home+.25*land)*(1.-day)*near*(.35+2.6*hist(fract(hc*7.),0.));      // close to the ground every city is an orb of its own
+    c+=vec3(.020,.026,.050)*(1.-day)*near*(.4+1.6*w);
     float rim=pow(1.-n.z,2.6); c+=mix(vec3(.25,.6,1.),uB,.35)*rim*(.12+day*(1.1+1.*uGlow));
     float au=smoothstep(.70,.80,abs(n.y))*smoothstep(.97,.84,abs(n.y)); c+=uC*au*pow(noise(vec3(m.xz*9.,uFlow)),2.)*(.5+6.*uHat+2.*uTreb)*(1.-day*.8);
     col=c*a; al=a;
@@ -523,25 +543,28 @@ vec4 planet(vec2 q,float px){
   if(ma>0.&&(mc.z>0.||r>R)){ vec3 n=vec3(d,sqrt(max(0.,mr*mr-dot(d,d))))/mr; float cr=fbm(n*4.+2.); vec3 c=vec3(.85,.83,.8)*(.35+1.*cr)*smoothstep(-.05,.6,dot(n,L)); col=mix(col,c,ma); al=max(al,ma); }
   return vec4(col,al);
 }
-vec4 solar(vec2 q,float px){
-  vec2 p=q*rot(.35); p.y/=.46; float r=length(p), d=length(q); vec3 c=vec3(0);
+vec4 solar(vec2 q,float px,float x){
+  vec2 p=q*rot(.35); p.y/=.46; float r=length(p), d=length(q), plan=1.-smoothstep(.10,.58,x); vec3 c=vec3(0);
+  if(d<1.6&&plan>0.){
   for(int i=1;i<=8;i++){
     float k=float(i), R=.118*k, s=hist(.04+k*.105,0.), w=max(.0016,px*1.3);
     vec3 t=pal(k*.115);
     c+=t*exp(-pow((r-R)/w,2.))*(.28+2.4*s)*(px<.004?1.:.004/px);
-    c+=t*exp(-abs(r-R)*46.)*s*s*.55;
-    vec2 o=q-onOrbit(k); float R2=(i==5?.026:i==6?.021:i>6?.015:.010)*(1.+.7*s), e=length(o);
-    float lit=.3+.9*smoothstep(-.6,.9,dot(normalize(-onOrbit(k)),o/max(e,1e-4)));
+    c+=t*exp(-abs(r-R)*70.)*s*s*.34;
+    vec2 at=onOrbit(k,x), o=q-at; float R2=(i==5?.026:i==6?.021:i>6?.015:.010)*(1.+.7*s), e=length(o);
+    float lit=.3+.9*smoothstep(-.6,.9,dot(normalize(-at),o/max(e,1e-4)));
     if(i!=3) c=mix(c,mix(t,vec3(1),.35)*lit*1.5,smoothstep(R2+px,R2-px,e));
     if(i==6){ vec2 rq=o*rot(.6); rq.y*=2.6; float rr=length(rq); c+=t*smoothstep(.006,.0,abs(rr-.036))*1.2; }
-    c+=t*exp(-e*e*2600.)*(.25+1.6*s);
+    c+=t*exp(-e*e*2600.)*(i==3?.12:.25+1.6*s);
   }
   float belt=smoothstep(.018,.0,abs(r-.535)-.012); vec2 bp=vec2(atan(p.y,p.x)*46.-uTime*.6,r*150.); float bh=hash(floor(bp));
   c+=mix(vec3(.9,.75,.6),uC,.3)*belt*step(.6,bh)*smoothstep(.5,.1,length(fract(bp)-.5))*(.35+2.*hist(bh,0.));
   for(int i=0;i<4;i++){ float g=uShock[i]; c+=pal(.1+g*.4)*exp(-pow((r-g*1.25)*24.,2.))*(1.-g)*.9; }
+  c*=plan*smoothstep(1.5,.95,d); }
   float sun=.03*(1.+.55*uBeat); c+=vec3(1.,.93,.75)*smoothstep(sun+.004+px,sun-.004-px,d)*3.;
-  c+=mix(vec3(1.,.7,.3),uA,.4)*(.0014/(d*d+.0007)*(.45+1.1*uGlow)+exp(-d*7.)*(.12+.35*uBass));
-  return vec4(c*smoothstep(1.5,.95,d),0.);
+  float star=smoothstep(.05,.5,x), w=max(px*1.1,.02); c+=vec3(1.,.95,.86)*star*(max(0.,1.-abs(q.x)*.8)*exp(-abs(q.y)/w)+max(0.,1.-abs(q.y)*.8)*exp(-abs(q.x)/w))*(.35+.5*uGlow);
+  c+=mix(vec3(1.,.7,.3),uA,.4)*(.0014/(d*d+.0007)*(.45+1.1*uGlow)+exp(-d*7.)*(.12+.35*uBass)+exp(-d*2.6)*.05*(1.-star));
+  return vec4(c,0.);
 }
 vec3 starGrid(vec2 q,float n,float keep,float seed,float px){
   vec2 g=q*n, id=floor(g); vec3 h=hash3(vec3(id,seed)); if(h.x>keep) return vec3(0);
@@ -550,19 +573,21 @@ vec3 starGrid(vec2 q,float n,float keep,float seed,float px){
   vec3 t=mix(vec3(1.,.97,.92),pal(h.z),.55); float edge=smoothstep(.5,.36,max(abs(fract(g.x)-.5),abs(fract(g.y)-.5)));
   return t*(core*(.5+2.8*s+1.2*uHat*step(.6,h.z))+arm*edge*step(h.x,keep*.3)*(.05+.9*s*s+.35*uGlow));
 }
-vec4 cluster(vec2 q,float px){
-  float r=length(q), w=fbm(vec3(q*1.3,uTime*.015)), n=fbm(vec3(q*2.2+w*1.9,3.+uTime*.02)), n2=fbm(vec3(q*3.4-w*2.2,8.));
+vec4 cluster(vec2 q,float px,float x){
+  float r=length(q); if(r>2.1) return vec4(0); float far=smoothstep(-.25,.5,x), w=fbm(vec3(q*1.3,uTime*.015)), n=fbm(vec3(q*2.2+w*1.9,3.+uTime*.02)), n2=fbm(vec3(q*3.4-w*2.2,8.)); r*=1.+(w-.5)*1.7+(n-.5)*.9*far; r=max(r,0.);
   float fall=exp(-r*r*1.5), s=hist(clamp(r*.9,0.,1.),r*.25);
-  vec3 c=pal(n*1.2+.05)*pow(n,2.6)*fall*(.75+1.7*s+.5*uGlow)*smoothstep(.3,.62,n2);
-  c+=uA*pow(max(0.,n2-.38),2.)*fall*4.*(.4+uBass);
+  float calm=.12+.88*smoothstep(-.70,-.10,x);          // when the cloud fills the view its stars carry the beat, or the whole screen would flash
+  vec3 c=pal(n*1.2+.05)*pow(n,2.6)*fall*(.95+(1.6*s+.5*uGlow)*calm)*smoothstep(.3,.62,n2);
+  c+=uA*pow(max(0.,n2-.38),2.)*fall*4.*(.5+uBass*calm);
   c+=(starGrid(q,5.,.42,1.,px)*1.3+starGrid(q+3.1,11.,.4,2.,px)+starGrid(q-7.7,25.,.36,3.,px)*.8+starGrid(q+1.7,56.,.3,4.,px)*.5)*smoothstep(1.5,.2,r)*(.35+fall);
-  for(int i=0;i<4;i++){ float g=uShock[i]; c+=pal(.6+g*.4)*exp(-pow((r-g*1.3)*9.,2.))*(1.-g)*(.1+n*.9)*fall; }
+  c=mix(c,(mix(mix(uB,uC,.35),vec3(.75,.85,1.),.3)+mix(uA,vec3(1.,.3,.45),.5)*.7*n2)*dot(c,vec3(.5)),.75*far);
+  for(int i=0;i<4;i++){ float g=uShock[i]; c+=pal(.6+g*.4)*exp(-pow((r-g*1.3)*9.,2.))*(1.-g)*(.1+n*.9)*fall*calm; }
   return vec4(c,0.);
 }
-vec4 galaxy(vec2 q,float px){
+vec4 galaxy(vec2 q,float px,float x){
   vec2 p=q*rot(.5); float up=p.y; p.y*=1.75; float r=length(p), a=atan(p.y,p.x); if(r>1.6) return vec4(0);
-  float tw=log(r+.06)*4.4, spin=uTime*.05+uFlow*.05, ph=a*2.-tw*2.+spin*2.;
-  vec2 c2=vec2(cos(a+spin),sin(a+spin))*r; float cl=fbm(vec3(c2*6.5,tw*.3)), fine=noise(vec3(c2*34.,2.))*.6+noise(vec3(c2*70.,5.))*.4;
+  float tw=log(r+.06)*4.4, sp=spin(), ph=a*2.-tw*2.+sp*2.;
+  vec2 c2=vec2(cos(a+sp),sin(a+sp))*r; float cl=fbm(vec3(c2*6.5,tw*.3)), fine=noise(vec3(c2*34.,2.))*.6+noise(vec3(c2*70.,5.))*.4;
   float arm=pow(.5+.5*cos(ph+(cl-.5)*2.2),2.2), lane=pow(.5+.5*cos(ph+1.15+(cl-.5)*2.6),7.);
   float disc=exp(-r*2.7)*smoothstep(1.25,.75,r), bulge=exp(-dot(q,q)*70.)+.35*exp(-r*r*26.);
   float s=hist(clamp(r*1.05,0.,1.),0.), wave=hist(.12,r*.55);
@@ -575,14 +600,14 @@ vec4 galaxy(vec2 q,float px){
   c+=starGrid(q,38.,.16,6.,px)*.35*smoothstep(1.3,.6,r);
   return vec4(c,0.);
 }
-vec4 cosmos(vec2 q,float px){
-  float R=.96+.02*uBeat, r=length(q); vec3 c=vec3(0); float a=smoothstep(R+px+.01,R-px-.01,r);
-  if(a>0.){
+vec4 cosmos(vec2 q,float px,float x){
+  float R=.96+.02*uBeat, r=length(q), far=smoothstep(.12,.72,x), knot0; vec2 hq=q-vec2(.14,-.12); knot0=exp(-dot(hq,hq)*30.); vec3 c=vec3(0); float a=smoothstep(R+px+.01,R-px-.01,r);
+  if(a>0.&&far<.995){
     float z=sqrt(max(0.,R*R-r*r));
     for(int j=0;j<4;j++){
       float k=float(j), dz=mix(-.8,.95,k/3.); vec3 p=vec3(q*(1.12-.1*k),z*dz); p.xz*=rot(uTime*.03); p*=6.4;
-      vec2 f=vec2(noise(p+k*7.3+.4),noise(p.zxy+19.6+k*3.7))-.5; float d=dot(f,f), knot=noise(p*2.3+5.);
-      float fil=exp(-d*(px<.0022?620.:190.))*(.25+1.2*knot)+(px<.0022?.05:.10)*exp(-d*34.), s=hist(.10+.22*k,length(p)*.045);
+      vec2 f=vec2(noise(p+k*7.3+.4),noise(p.zxy+19.6+k*3.7))-.5; f+=(texture(uNoise,(p*3.1+2.)/16.).rg-.5)*.16; f*=1.-.8*knot0*step(abs(k-2.),.5); float d=dot(f,f), knot=noise(p*2.3+5.);
+      float th0=mix(.00055,.0032,smoothstep(.0008,.006,px)), fil=th0/(d+th0)*exp(-d*46.)*(.25+1.2*knot)+.05*exp(-d*34.), s=hist(.10+.22*k,length(p)*.045);
       c+=pal(knot*.9+k*.13)*fil*(.3+2.3*s+.5*uGlow)*(.5+.22*k);
       vec3 g=p*8.; vec3 h=hash3(floor(g)); c+=vec3(1.,.95,.9)*smoothstep(.15,.0,length(fract(g)-.5-(h-.5)*.6))*step(h.x,.5)*smoothstep(.03,.0,d)*(1.+3.5*hist(h.y,0.));
     }
@@ -590,20 +615,29 @@ vec4 cosmos(vec2 q,float px){
   }
   float th=fbm(vec3(q*7.,uTime*.05)); c+=mix(uA,uC,th)*exp(-pow((r-R)*(r<R?9.:26.),2.))*(.3+.9*th+1.2*uGlow)*.75;
   c+=uB*exp(-max(0.,r-R)*6.)*(1.-a)*.13;
-  return vec4(c,a*.9);
+  float soft1=smoothstep(.0,.5,x); c+=mix(uA,uB,.4)*soft1*exp(-r*r*1.6)*.30; c+=mix(vec3(1.,.66,.30),uA,.4)*soft1*exp(-max(0.,r-.8)*2.6)*.22;
+  float lamp=exp(-r*r*2.2)*1.5+exp(-r*2.)*.5; c=mix(c,mix(vec3(1.,.72,.32),uA,.4)*lamp*(.7+2.2*hist(.2,0.)),far);
+  return vec4(c,a*.9*(1.-far));
 }
-vec4 world(int i,vec2 q,float px){ return i==0?planet(q,px):i==1?solar(q,px):i==2?cluster(q,px):i==3?galaxy(q,px):cosmos(q,px); }
+vec4 world(int i,vec2 q,float px,float x){ return i==0?planet(q,px,x):i==1?solar(q,px,x):i==2?cluster(q,px,x):i==3?galaxy(q,px,x):cosmos(q,px,x); }
+// Things look bigger than life when they fill the view, and settle to their true size among their neighbours.
+float scaleAt(int i,float x){ float k=i==0?.80:i==1?.55:i==2?.35:i==3?.25:1.15; return exp(-x*2.95-k*smoothstep(0.,1.,x)); }
+float aim(float x){ float t=clamp((x+.8)/1.2,0.,1.); return t*t*t*(t*(t*6.-15.)+10.); }      // the camera's attention moving from a world to the one around it
 
 vec3 scene(vec2 uv){
   uv=uv*rot(.12*sin(uTime*.05))+vec2(uLook.x,-uLook.y)*.35;
   float Z=max(0.,uFlow-5.)*.17+.62, f=fract(Z), xo=f-1., pix=2./min(uRes.x,uRes.y);
-  int in0=int(mod(floor(Z)+4.,5.)), out0=(in0+1)%5;                    // starts just above the planet
-  float so=exp(-xo*2.95), si=exp(-f*2.95), slide=smoothstep(-.62,.02,xo); vec2 at=child(out0);
-  vec3 col=sky(normalize(vec3(uv*(.8+.25*f),1.6)))*.35*(in0==4||out0==4?.0:1.);
-  float ao=smoothstep(-.8,-.36,xo), ai=1.-smoothstep(.86,1.,f);
-  if(ao>.002){ vec4 o=world(out0,uv/so+at*(1.-slide),pix/so); col=mix(col,o.rgb,o.a*ao)+o.rgb*(1.-o.a)*ao; }
-  if(ai>.002){ vec4 n=world(in0,(uv-at*slide*so)/si,pix/si); col=col*(1.-n.a*ai)+n.rgb*ai; }
-  col+=vec3(1.,.93,.8)*.00016/(dot(uv-at*slide*so,uv-at*slide*so)+.00008)*smoothstep(.7,.99,f);     // the place we came from
+  int in0=int(mod(floor(Z)+4.,5.)), out0=(in0+1)%5, was=(in0+4)%5;      // starts just above the planet
+  float eo=exp(-xo*2.95), ei=exp(-f*2.95); vec2 ao=child(out0,xo), ai=child(in0,f);
+  vec2 here=ao*aim(xo)*eo-ai*(1.-aim(f))*ei, there=here-ao*eo;          // centres of the inner and the outer world. One unbroken path, however far we go
+  float gal=in0==3?smoothstep(.1,.6,f):in0==4?1.-smoothstep(.0,.25,f):0.; vec3 col=vec3(0);
+  float show=out0==0?smoothstep(-1.,-.72,xo):smoothstep(-.98,-.52,xo);
+  vec4 o=world(out0,(uv-there)/eo,pix/eo,xo); if(o.a*show<.98) col=field(uv-here-ai*ei*(1.-smoothstep(0.,.85,f)),Z,gal,pix)*(in0==4?1.-smoothstep(.25,.7,f)*.8:in0==0?.2+.8*smoothstep(0.,.4,f):1.); col=col*(1.-o.a*show)+o.rgb*show;
+  float si=scaleAt(in0,f); vec4 n=world(in0,(uv-here)/si,pix/si,f); col=col*(1.-n.a)+n.rgb;
+  if(f<.5){                                                             // the world before that, now a speck, fades only when it is too small to matter
+    float sg=scaleAt(was,f+1.); vec2 q=(uv-here-ai*ei)/sg; float keep=1.-smoothstep(.16,.5,f);
+    if(dot(q,q)<6.){ vec4 g=world(was,q,pix/sg,f+1.); col=col*(1.-g.a*keep)+g.rgb*keep*smoothstep(6.,3.,dot(q,q)); }
+  }
   return col;
 }
 </script>
@@ -1391,10 +1425,12 @@ function go(i){
 /* The drop: jump straight to a new scene (or new colours) at full warp, with every shockwave at once. */
 function onDrop(){
   const v = view; if (v.calm) return; shock(); shock();
-  if (v.auto && v.sceneAge > 12 && ready(SCENES[(v.want + 1) % SCENES.length])) { go(v.want + 1); arrive(); } else v.dropPal = v.dropPal ? 0 : 2;
+  if (v.auto && v.sceneAge > 12 && !travelling() && ready(SCENES[(v.want + 1) % SCENES.length])) { go(v.want + 1); arrive(); } else v.dropPal = v.dropPal ? 0 : 2;
   v.warp = .5; v.warpDir = -1;
 }
 
+/* On tour, the pull-back plays until the universe has landed as a light on the planet. A drop on the way launches it outward instead of cutting away. */
+const travelling = () => SCENES[view.scene].id === 's-zoom' && view.sceneAge < 100 && (view.flow - 5) * .17 < 5.15;
 const sideways = matchMedia('(orientation:landscape) and (max-height:560px)');
 function step(dt){
   const v = view, a = audio; a.update(dt);
@@ -1424,7 +1460,7 @@ function step(dt){
   if (v.warpDir > 0) { v.warp += dt * 5; if (v.warp >= 1) { v.warp = 1; arrive(); v.warpDir = -1; } }
   else if (v.warpDir < 0) { v.warp -= dt * 4.5; if (v.warp <= 0) { v.warp = 0; v.warpDir = 0; } }
   // On tour, scenes change on a kick, and wait if a build-up is under way: the drop will take the jump.
-  if (v.auto && a.kind && a.tension < .15 && v.sceneAge > 40 && (a.hits.kick || v.sceneAge > 55)) go(v.want + 1);
+  if (v.auto && a.kind && a.tension < .15 && v.sceneAge > 40 && (a.hits.kick || v.sceneAge > 55) && !travelling()) go(v.want + 1);
 
   const pal = PALETTES[(SCENES[v.scene].pal + v.paletteShift + v.dropPal) % PALETTES.length], k = 1 - Math.exp(-dt * (a.drop > .3 ? 14 : 3.5));
   for (let c = 0; c < 3; c++) for (let j = 0; j < 3; j++) v.colors[c][j] += (pal[c][j] - v.colors[c][j]) * k;

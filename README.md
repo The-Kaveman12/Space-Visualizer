@@ -32,6 +32,12 @@ Android puts all three behind the microphone permission. Sound is analyzed on th
 
 **Signing key:** `android/sideload.keystore` and its password are in this repository on purpose, so each version installs over the last. Anyone who can read the repository can sign an app with it. Only install builds from your own releases, and use a private key if you ever publish to a store.
 
+## Look and feel
+
+The controls are glass: the visualizer draws each panel itself, frosting and bending the live scene behind it, so there is no page-level blur slowing the picture down. Buttons press in, light up under your finger and give a small tick if touch feedback is on. Turn the phone on its side and the panels move to the right while the scene slides over to stay in view.
+
+The lettering is [Oxanium](https://github.com/sevmeyer/oxanium), under the SIL Open Font License (`fonts/OFL-Oxanium.txt`).
+
 ## Staying in sync
 
 Every part of the music has its own reaction: kicks punch the camera in and send out a shockwave, snares twist the view, and hi-hats make the stars sparkle. Build-ups drain the colour and close in. A drop blows it open into a new scene.

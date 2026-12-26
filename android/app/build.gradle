@@ -4,6 +4,7 @@ plugins { id 'com.android.application' version '8.7.3' }
 def web = layout.buildDirectory.dir('web')
 def copyWeb = tasks.register('copyWeb', Copy) {
     from rootProject.file('../index.html')
+    from rootProject.file('../fonts')      // the font's licence travels with the app
     into web
 }
 

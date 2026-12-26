@@ -39,9 +39,9 @@ wait_for "note: ready" 60 || echo "The graphics were not ready in time"
 sleep 20
 adb exec-out screencap -p > smoke/1-start.png
 # Software rendering is slow, so give each tap on "Listen to my music" time to land.
-# The button sits a fixed distance above the bottom edge (193 css px + 4% of the height).
+# The button sits a fixed distance above the bottom edge.
 H=$(adb shell dumpsys window displays | grep -oE 'cur=[0-9]+x[0-9]+' | sed -n '1s/.*x//p')
-Y=$((H * 96 / 100 - 193 * 420 / 160)); echo "Screen height $H, tapping at $Y"
+Y=$((H - 630)); echo "Screen height $H, tapping at $Y"
 adb shell dumpsys window windows | grep -E '^ *Window #' | head -12 || true
 adb shell uiautomator dump /sdcard/ui.xml || true
 BOUNDS=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE 'text="Listen to my music"[^>]*bounds="[^"]*"' | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
@@ -65,12 +65,17 @@ button() {   # text, then a fallback height in pixels
   if [ -n "$b" ]; then read -r l t r m <<< "$b"; echo "$1 at $b"; adb shell input tap $(((l + r) / 2)) $(((t + m) / 2)); else echo "$1 guessed at $2"; adb shell input tap 540 "$2"; fi
 }
 for _ in 1 2 3; do
-  adb shell input tap 540 700; sleep 3; button "Sync" $((H - 373)); sleep 4
-  button "Set up with clicks instead" $((H - 352)); sleep 4; button "Play the clicks" $((H / 2 + 120))
+  adb shell input tap 540 700; sleep 3; button "Sync" $((H - 418)); sleep 4
+  button "Set up with clicks instead" $((H - 122)); sleep 4; button "Play the clicks" $((H / 2 + 97))
   wait_for "clicks started" 5 && break; adb shell input keyevent KEYCODE_ESCAPE; sleep 2
 done
 wait_for "clicks heard" 8 || true
 adb exec-out screencap -p > smoke/3-setup.png
+# Turn it on its side and back: the page must survive, with the sound still running.
+adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 8
+adb shell dumpsys window displays | grep -oE 'cur=[0-9]+x[0-9]+' | head -1; adb exec-out screencap -p > smoke/4-sideways.png
+adb shell pidof $PKG > /dev/null && echo "Still running on its side."
+adb shell settings put system user_rotation 0; sleep 4
 adb shell input keyevent KEYCODE_HOME; sleep 3   # the clicks must stop when the app is left
 if app_log | grep -q "clicks heard"; then echo "Setup clicks were heard."; else echo "::warning::Setup clicks were not heard on the emulator"; fi
 adb logcat -d > smoke/logcat.txt

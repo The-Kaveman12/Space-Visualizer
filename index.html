@@ -4,74 +4,143 @@
 <meta charset="utf-8">
 <title>Space Visualizer</title>
 <meta name="claude:search" content="A full-screen space music visualizer. Seven real-time scenes (black hole, wormhole, an endless zoom from planet to universe, ringed planet, star, cosmic web, nebula) react to music from the microphone, a song file or a built-in synth track. Drag to look around, tap for controls. Dark, glowing, WebGL audio visualizer.">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <style>
-:root{color-scheme:dark;--ink:#f3efe9;--dim:#b9b2ad;--hot:#ffb27a}
+/* Oxanium. Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium). SIL Open Font License 1.1, full text in fonts/OFL-Oxanium.txt. */
+@font-face{font-family:Oxanium;font-weight:400 800;font-display:block;src:url(data:font/woff2;base64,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) format("woff2")}
+@property --g{syntax:"<number>";inherits:false;initial-value:0}
+:root{color-scheme:dark;--ink:#fbf8f4;--dim:#d3ccc6;--hot:#ffb27a;--gap:12px;
+  --l:max(var(--gap),env(safe-area-inset-left));--r:max(var(--gap),env(safe-area-inset-right));--t:max(var(--gap),env(safe-area-inset-top));--b:max(var(--gap),env(safe-area-inset-bottom));
+  --spring:linear(0,.36 12%,.86 27%,1.07 40%,1.045 52%,.99 70%,1)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#000;color:var(--ink);overflow:hidden;overscroll-behavior:none;
   font:16px/1.45 "Avenir Next",Roboto,"Segoe UI",system-ui,sans-serif}
 [hidden]{display:none!important}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 button,input{font:inherit;color:inherit}
-button{min-height:44px;border:0;border-radius:12px;background:none;cursor:pointer;touch-action:manipulation}
-button:focus-visible,input:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
-#start{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;
-  padding:max(28px,6vh) 24px max(24px,4vh);pointer-events:none;transition:opacity .6s;
-  background:linear-gradient(#000a,#0000 32%,#0000 48%,#000d 78%)}
-#start>*{width:100%;max-width:420px;margin-inline:auto}
-#start.gone{opacity:0;visibility:hidden;transition:opacity .6s,visibility 0s .6s}
-h1{font-size:clamp(38px,11vw,56px);line-height:1;font-weight:700;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
-#start p{margin:0;color:var(--dim);max-width:34ch}
-.go{display:grid;gap:10px;pointer-events:auto}
-.go button{background:#ffffff1c;padding:12px 18px;font-weight:600;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-.go .main{background:var(--hot);color:#1d0d04;min-height:54px}
-.app .go{grid-template-columns:repeat(2,minmax(0,1fr))}.app .go>.main,.app .go small{grid-column:1/-1}
+h1,h2,button,output,#name,#newdevice b,#scale,#checkscenes{font-family:Oxanium,Roboto,system-ui,sans-serif}
+
+/* Glass. The panel itself (frosting, bending at the edge, rim light, shadow) is drawn by the visualizer, see glass-f.
+   Until the graphics are up, or if they fail, a plain dark panel stands in. */
+.glass{border-radius:30px;background:#1a1416d9;transition:background .5s}
+.lit .glass{background:none}
+
+/* Every button is a small raised lens: light on the top edge, shade below. Pressing pushes it in and lights the spot you touch. */
+button{min-height:48px;border:0;border-radius:18px;padding:10px 14px;font-weight:600;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;
+  background:radial-gradient(circle 110px at var(--x,50%) var(--y,50%),rgba(255,255,255,var(--g)),#fff0),linear-gradient(#ffffff2b,#ffffff12 55%,#ffffff1c);
+  box-shadow:inset 0 1px 0 #ffffff52,inset 0 0 0 1px #ffffff14,inset 0 -2px 3px #00000038,0 2px 5px #00000047;
+  transition:scale .5s var(--spring),translate .5s var(--spring),box-shadow .25s,--g .45s,opacity .2s}
+button.down{--g:.34;scale:.955;translate:0 1px;box-shadow:inset 0 2px 7px #00000080,inset 0 0 0 1px #ffffff1a,inset 0 -1px 0 #ffffff33,0 0 0 #0000;transition:scale .07s,translate .07s,box-shadow .07s,--g .05s}
+button:focus-visible,input:focus-visible{outline:2px solid var(--hot);outline-offset:3px}
+.main{min-height:58px;font-size:17px;font-weight:700;color:#2a1204;
+  background:radial-gradient(circle 130px at var(--x,50%) var(--y,50%),rgba(255,255,255,var(--g)),#fff0),linear-gradient(#ffd3ad,#ffb27a 45%,#ff9c58);
+  box-shadow:inset 0 1px 0 #ffffffb8,inset 0 -3px 5px #a63c0052,0 3px 9px #00000059}
+.main.down{--g:.6;box-shadow:inset 0 3px 8px #8a34008f,inset 0 -1px 0 #ffffff66}
+.quiet{background:radial-gradient(circle 110px at var(--x,50%) var(--y,50%),rgba(255,255,255,var(--g)),#fff0);box-shadow:none;color:var(--dim);font-weight:500}
+.quiet.down{--g:.2;box-shadow:none}
+
+/* ---- Start */
+#start{position:fixed;inset:0;display:flex;flex-direction:column;gap:12px;padding:max(28px,6vh) var(--r) var(--b) var(--l);pointer-events:none;transition:opacity .45s;
+  background:linear-gradient(#000a,#0000 32%)}
+#start>*{width:100%;max-width:440px;margin-inline:auto}
+#start.gone{opacity:0;visibility:hidden;transition:opacity .45s,visibility 0s .45s}
+header{padding:0 14px;flex:1}
+h1{font-size:clamp(34px,11vw,54px);line-height:1.05;font-weight:700;letter-spacing:-.01em;margin:0 0 10px;text-wrap:balance}
+header p{margin:0;color:var(--dim);max-width:34ch;text-shadow:0 1px 10px #000}
+.go{display:grid;gap:10px;pointer-events:auto;padding:14px}
+.app .go{grid-template-columns:repeat(2,minmax(0,1fr))}.app .go>.main,.app .go #direct,.app .go small{grid-column:1/-1}
 .app .go button{padding-inline:8px}
-.go small{color:var(--dim);font-size:13px;text-align:center;margin-top:4px}
-@media (max-height:500px) and (orientation:landscape){
-  #start{flex-direction:row;align-items:center;gap:32px;padding:16px 32px}#start>*{flex:1;margin:0}h1{font-size:38px}
-}
-#bar{position:fixed;inset:auto 0 0;padding:44px 14px max(16px,2.5vh);background:linear-gradient(#0000,#000c 40%);
-  transition:opacity .35s,transform .35s}
-#bar.off{opacity:0;transform:translateY(16px);pointer-events:none;visibility:hidden;transition:opacity .35s,transform .35s,visibility 0s .35s}
-#bar>div{max-width:520px;margin-inline:auto}
-.nav{display:flex;align-items:center;justify-content:space-between}
-.nav button{width:56px;font-size:28px;line-height:1}
-#name{font-size:22px;font-weight:700}
-.tog{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px auto 10px}
-.tog button{background:#ffffff1a;font-size:14px;font-weight:600;padding:0 4px}
-.tog button[aria-pressed=true]{background:var(--ink);color:#111}
-#checkup{width:100%;color:var(--dim);font-size:14px}
-#setupagain{width:100%;color:var(--dim);font-size:14px}
-#newdevice{background:#000a;border:1px solid var(--hot);border-radius:16px;padding:14px 16px;grid-column:1/-1}
-#newdevice div{display:grid;grid-template-columns:1.6fr 1fr;gap:10px}#newdevice:not([hidden])~.main{background:#ffffff1c;color:var(--ink)}
-#newdevice b{display:block;font-size:17px;margin-bottom:2px}#newdevice p{margin:0 0 10px;font-size:15px}
-#setup{position:fixed;inset:0;overflow-y:auto;background:#0b0808;padding:max(28px,6vh) 24px 28px;display:flex}
-#setup>div{width:100%;max-width:420px;margin:auto;text-align:center}#setup h2{font-size:28px;line-height:1.1;margin:0 0 10px;text-wrap:balance}
-#setup p{margin:0 auto 18px;color:var(--dim);max-width:34ch;min-height:3em}#setup .row{display:grid;gap:10px}
-#setup .row button{background:#ffffff1c;font-weight:600;padding:12px}#setup .row .main{background:var(--hot);color:#1d0d04;min-height:54px}#setup .row .quiet{background:none;color:var(--dim);font-weight:400}
-#pad{display:grid;place-items:center;width:min(64vw,250px,42vh);aspect-ratio:1;margin:4px auto 16px;border-radius:50%;font-size:19px;font-weight:700;line-height:1.25;padding:20px;touch-action:none;user-select:none;-webkit-user-select:none;
-  background:rgba(255,178,122,calc(.14 + .62*var(--k,0)));box-shadow:0 0 calc(70px*var(--k,0)) rgba(255,178,122,.7)}
-#dots{display:flex;justify-content:center;gap:9px;margin-bottom:18px;min-height:10px}#dots i{width:10px;height:10px;border-radius:50%;background:#ffffff2e}#dots i.on{background:var(--hot)}
-#check{position:fixed;inset:0;overflow-y:auto;background:#0b0808f2;padding:max(18px,3vh) 16px 20px}#check>div{max-width:520px;margin-inline:auto}
+.go small{color:var(--dim);font-size:13px;line-height:1.4;text-align:center;padding:2px 6px}
+#newdevice{pointer-events:auto;padding:16px 14px 14px}
+#newdevice b{display:block;font-size:18px;margin:0 6px 2px}#newdevice p{margin:0 6px 12px;font-size:15px;color:var(--dim)}
+#newdevice div{display:grid;grid-template-columns:1.6fr 1fr;gap:10px}#newdevice button{white-space:nowrap;padding-inline:8px}
+@media (max-height:600px){header:has(~#newdevice:not([hidden])) p{display:none}}
+
+.app #newdevice:not([hidden])~.go .main{color:var(--ink);background:radial-gradient(circle 130px at var(--x,50%) var(--y,50%),rgba(255,255,255,var(--g)),#fff0),linear-gradient(#ffffff2b,#ffffff12 55%,#ffffff1c);
+  box-shadow:inset 0 1px 0 #ffffff52,inset 0 0 0 1px #ffffff14,inset 0 -2px 3px #00000038,0 2px 5px #00000047}
+
+/* ---- Controls */
+#bar{position:fixed;left:var(--l);right:var(--r);bottom:var(--b);max-width:460px;margin-inline:auto;padding:10px 14px 12px;display:grid;gap:10px;
+  max-height:calc(100dvh - var(--t) - var(--b));overflow-y:auto;scrollbar-width:none;transition:opacity .28s}
+#bar.off{opacity:0;pointer-events:none;visibility:hidden;transition:opacity .28s,visibility 0s .28s}
+.nav{display:grid;grid-template-columns:56px 1fr 56px;align-items:center;text-align:center}
+.nav button{height:50px;padding:0;display:grid;place-items:center;border-radius:25px}
+.nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#name{display:block;font-size:21px;line-height:1.2;font-weight:700}
+#where{display:flex;justify-content:center;gap:6px;margin-top:6px}#where i{width:6px;height:6px;border-radius:3px;background:#ffffff4d;transition:width .4s var(--spring),background .3s}#where i.on{width:18px;background:var(--ink)}
+.tog{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tog button{font-size:14px;padding:4px;min-height:54px;line-height:1.2}
+/* A small lamp under the label shows what is switched on. */
+.tog button::after{content:"";display:block;width:16px;height:3px;border-radius:2px;margin:5px auto 0;background:#00000059;box-shadow:inset 0 1px 1px #0006,0 1px 0 #ffffff24;transition:background .25s,box-shadow .25s,width .4s var(--spring)}
+.tog button[aria-pressed=true],.tog button[aria-expanded=true]{background:radial-gradient(circle 110px at var(--x,50%) var(--y,50%),rgba(255,255,255,var(--g)),#fff0),linear-gradient(#ffb27a52,#ffb27a29 55%,#ffb27a47);
+  box-shadow:inset 0 1px 0 #ffd9bb8f,inset 0 0 0 1px #ffb27a4d,inset 0 -2px 3px #00000038,0 2px 5px #00000047}
+.tog button[aria-pressed=true]::after,.tog button[aria-expanded=true]::after{background:#ffc79c;width:24px;box-shadow:0 0 9px #ffa260}
+#source::after{display:none}body:not(.app) #source{grid-column:1/-1;min-height:46px}
+#color::after{width:42px;height:6px;border-radius:3px;margin-top:4px;background:linear-gradient(90deg,var(--c1,#fff) 33%,var(--c2,#fff) 33% 66%,var(--c3,#fff) 66%);box-shadow:0 0 0 1px #0000004d}
+label{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--dim);padding:0 4px}
+output{min-width:62px;text-align:end;font-variant-numeric:tabular-nums;color:var(--ink)}
+/* A groove with a glass bead. The lit part runs from zero to where you set it. */
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:44px;margin:0;background:none;touch-action:pan-y;border-radius:22px;--lo:min(var(--z),var(--v));--hi:max(var(--z),var(--v))}
+input[type=range]::-webkit-slider-runnable-track{height:12px;border-radius:6px;box-shadow:inset 0 1px 3px #000000a6,0 1px 0 #ffffff33;
+  background:linear-gradient(90deg,#0000 var(--lo),#ffb27a var(--lo) var(--hi),#0000 var(--hi)) 15px 0/calc(100% - 30px) 100% no-repeat,#00000052}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-9px;border-radius:50%;
+  background:radial-gradient(circle at 38% 28%,#fff,#f3e8df 45%,#cdbcb0);box-shadow:inset 0 -2px 4px #0000002e,0 2px 6px #0000008c;transition:scale .4s var(--spring)}
+input[type=range]:active::-webkit-slider-thumb{scale:1.18}
+input[type=range]::-moz-range-track{height:12px;border-radius:6px;background:#00000066}
+input[type=range]::-moz-range-thumb{width:30px;height:30px;border:0;border-radius:50%;background:#f3e8df}
+#syncbox{display:grid;gap:8px}#syncbox small{color:var(--dim);font-size:13px;min-height:19px;text-align:center}
+#tapbeat{min-height:76px;touch-action:none;background:radial-gradient(circle 160px at var(--x,50%) var(--y,50%),rgba(255,255,255,var(--g)),#fff0),linear-gradient(rgba(255,190,140,calc(.22 + .5*var(--k,0))),rgba(255,160,100,calc(.12 + .5*var(--k,0))))}
+#bar:has(#syncbox:not([hidden])) :is(#sensrow,#checkup),#syncbox:has(#syncask:not([hidden])) #setupagain{display:none}
+#checkup,#setupagain{width:100%;font-size:14px;min-height:44px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+
+/* ---- Full pages: solid behind, so nothing distracts from timing the clicks and nothing slows the phone check. */
+.page{position:fixed;inset:0;overflow-y:auto;scrollbar-width:none;padding:max(20px,var(--t)) max(20px,var(--r)) max(16px,var(--b)) max(20px,var(--l));background:radial-gradient(130% 80% at 50% 0,#33211a,#120c0e 60%,#0b0809)}
+#setup{display:flex}#setup>div{width:100%;max-width:420px;margin:auto;text-align:center}#setup h2{font-size:28px;line-height:1.1;margin:0 0 10px;text-wrap:balance}
+#setup p{margin:0 auto 18px;color:var(--dim);max-width:34ch;min-height:3em}#setuprow{display:grid;gap:10px}
+#pad{width:min(64vw,250px,42vh);aspect-ratio:1;margin:4px auto 16px;border-radius:50%;font-size:19px;font-weight:700;line-height:1.25;padding:20px;touch-action:none;display:grid;place-items:center;
+  background:radial-gradient(circle 130px at var(--x,50%) var(--y,50%),rgba(255,255,255,var(--g)),#fff0),radial-gradient(circle at 50% 22%,rgba(255,214,180,calc(.3 + .7*var(--k,0))),rgba(255,160,100,calc(.13 + .75*var(--k,0))) 70%);
+  box-shadow:inset 0 2px 1px #ffffff5c,inset 0 0 0 1px #ffffff1f,inset 0 -8px 18px #00000052,0 8px 26px #00000080,0 0 calc(80px*var(--k,0)) rgba(255,170,110,.8)}
+#pad.down{scale:.97}
+#dots{display:flex;justify-content:center;gap:9px;margin-bottom:18px;min-height:10px}#dots i{width:10px;height:10px;border-radius:50%;background:#0006;box-shadow:inset 0 1px 2px #000a,0 1px 0 #ffffff2e;transition:background .15s,scale .4s var(--spring)}#dots i.on{background:var(--hot);box-shadow:0 0 9px #ff9c58;scale:1.15}
+#check>div{max-width:520px;margin-inline:auto}
 #check h2{margin:0;font-size:24px}#check p{margin:4px 0 10px;color:var(--hot);font-size:15px;min-height:44px}
-#beatline{position:static;width:100%;height:75px;touch-action:auto;background:#ffffff0d;border-radius:10px}
+#beatline{position:static;width:100%;height:75px;touch-action:auto;background:#0005;border-radius:14px;box-shadow:inset 0 1px 4px #000a,0 1px 0 #ffffff24}
 #check table{width:100%;border-collapse:collapse;font-size:13.5px;line-height:1.3;margin-top:10px}#check td{padding:4px 0;vertical-align:top;border-top:1px solid #ffffff1a}
 #checkinfo td:first-child{color:var(--dim);width:32%;padding-right:10px}#checkscenes td+td{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:8px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.two button{background:#ffffff1c;font-weight:600}
-#syncbox{padding:4px 0 2px}#syncbox small{display:block;color:var(--dim);font-size:13px;min-height:19px}
-#tapbeat{width:100%;min-height:72px;font-weight:700;background:rgba(255,178,122,calc(.12 + .5*var(--k,0)));touch-action:none;user-select:none;-webkit-user-select:none}
-output{min-width:62px;text-align:end;font-variant-numeric:tabular-nums;color:var(--ink)}
-label{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--dim)}
-input[type=range]{flex:1;min-width:0;height:44px;accent-color:var(--hot)}
+#check .two{margin-top:12px}
+
 #scale{position:fixed;left:0;right:0;bottom:max(26px,5vh);text-align:center;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink);text-shadow:0 1px 8px #000,0 0 2px #000;opacity:0;transition:opacity .6s;pointer-events:none}
 body:has(#bar:not(.off)) #scale{visibility:hidden}
-#toast{position:fixed;top:max(20px,4vh);left:50%;translate:-50% 0;width:max-content;max-width:calc(100vw - 40px);
-  padding:12px 18px;border-radius:14px;background:#15110fe8;font-size:15px;text-align:center;opacity:0;transition:opacity .4s;pointer-events:none}
+#toast{position:fixed;top:max(20px,4vh,env(safe-area-inset-top));left:50%;translate:-50% 0;width:max-content;max-width:min(440px,calc(100vw - 40px));
+  padding:12px 20px;border-radius:24px;font-size:15px;text-align:center;opacity:0;transition:opacity .3s;pointer-events:none}
 #toast.on{opacity:1}
+
+/* ---- A phone on its side: panels move to the right, under the thumb, and leave the scene in view. */
+@media (orientation:landscape) and (max-height:560px){
+  #start{display:grid;grid-template:1fr auto/minmax(0,1fr) minmax(0,380px);gap:12px 24px;padding-top:var(--t);background:linear-gradient(90deg,#0009,#0000 45%)}
+  #start>*{margin:0;max-width:none}header{padding:12px 14px 0}header p{text-shadow:0 0 6px #000,0 1px 14px #000,0 0 3px #000}h1{font-size:clamp(32px,5.4vw,46px)}
+  .go{grid-column:2;grid-row:1/3;align-self:center;gap:8px}.go .main{min-height:54px}
+  #newdevice{max-width:400px;align-self:end;padding-top:12px}#newdevice p{font-size:14px;line-height:1.35;margin-bottom:10px}
+  header:has(~#newdevice:not([hidden])) p{display:none}
+  #toast{left:calc((100vw - 350px - var(--r))/2);max-width:calc(100vw - 350px - var(--r) - 32px)}
+  #bar{left:auto;margin:0;width:350px;top:50%;bottom:auto;translate:0 -50%;gap:8px}
+  .tog button{min-height:50px}
+  #bar:has(#syncbox:not([hidden])) .nav{display:none}#tapbeat{min-height:60px}
+  #setup>div:has(#pad:not([hidden])){max-width:760px}
+  #setup>div:has(#pad:not([hidden])){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:36px;align-items:center;align-content:center;text-align:left}
+  #setup>div:has(#pad:not([hidden]))>*{grid-column:2}#setup>div:has(#pad:not([hidden]))>#pad{grid-column:1;grid-row:1/6;width:min(68vh,280px);margin:0}
+  #setup p{margin:0 0 10px;min-height:0;max-width:44ch}#setup>div:not(:has(#pad:not([hidden]))) p{margin-inline:auto}#setup h2{margin-bottom:6px;font-size:25px}#dots{justify-content:flex-start;margin-bottom:12px}
+  #setuprow{grid-template-columns:1fr 1fr;gap:8px}#setuprow button{min-height:46px}#setuprow .main,#setuprow button:only-child{grid-column:1/-1;min-height:52px}#setuprow .quiet{grid-column:1/-1}
+  #check>div{max-width:none;columns:2;column-gap:28px}#check table{font-size:12.5px;margin-top:6px}#check td{padding:3px 0}
+  #check p{min-height:0;margin:2px 0 8px}#beatline{height:56px}#checkscenes{break-before:column}#check #checkscenes{margin-top:0}
+}
+@media (orientation:landscape) and (max-height:560px) and (max-width:700px){#start{grid-template-columns:minmax(0,1fr) minmax(0,330px);column-gap:14px}#bar{width:320px}}
+@media (max-width:370px),(orientation:landscape) and (max-width:700px){.tog button{font-size:13px;padding-inline:2px}.app .go button{font-size:15px;padding-inline:4px}}
+@media (prefers-reduced-motion:reduce){button,button.down{scale:1;translate:0 0}}
 </style>
 </head>
 <body>
@@ -82,8 +151,8 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
     <h1>Space Visualizer</h1>
     <p>Play some music and fly through it. Seven scenes, all driven by the sound.</p>
   </header>
-  <div class="go">
-    <div id="newdevice" hidden><b id="newname"></b><p>Bluetooth sound arrives late. Line it up once, before you play anything. It takes about 15 seconds.</p><div><button class="main" id="newgo">Set it up</button><button id="newlater">Not now</button></div></div>
+  <div id="newdevice" class="glass" hidden><b id="newname"></b><p>Bluetooth sound arrives late. Line it up once, before you play anything. It takes about 15 seconds.</p><div><button class="main" id="newgo">Set it up</button><button id="newlater">Not now</button></div></div>
+  <div class="go glass">
     <button class="main" id="direct" hidden>Listen to my music</button>
     <button id="capture" hidden>Backup listening</button>
     <button class="main" id="mic">Listen to my music</button>
@@ -94,11 +163,11 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
   </div>
 </section>
 
-<section id="bar" class="off" aria-label="Controls">
+<section id="bar" class="off glass" aria-label="Controls">
   <div class="nav">
-    <button id="prev" aria-label="Previous scene">‹</button>
-    <span id="name" aria-live="polite"></span>
-    <button id="next" aria-label="Next scene">›</button>
+    <button id="prev" aria-label="Previous scene"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div><span id="name" aria-live="polite"></span><div id="where" aria-hidden="true"></div></div>
+    <button id="next" aria-label="Next scene"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
   </div>
   <div class="tog">
     <button id="color">Colors</button>
@@ -112,19 +181,19 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
   <div id="syncbox" hidden>
     <button id="tapbeat">Tap here on each beat you hear</button>
     <label for="offset">Timing <input id="offset" type="range" min="-400" max="650" step="5"> <output id="offsetval"></output></label>
-    <div class="two" id="syncask" hidden><button id="syncno">No, try another</button><button id="syncyes">Yes, it matches</button></div>
+    <div class="two" id="syncask" hidden><button id="syncno">No, try another</button><button id="syncyes" class="main">Yes, it matches</button></div>
     <small id="syncinfo"></small>
-    <button id="setupagain" hidden>Set up with clicks instead</button>
+    <button id="setupagain" class="quiet" hidden>Set up with clicks instead</button>
   </div>
   <div id="sensrow"><label for="sens">Sensitivity <input id="sens" type="range" min="-18" max="18" value="0" step="1"></label></div>
-  <button id="checkup">Check my phone</button>
+  <button id="checkup" class="quiet">Check my phone</button>
 </section>
-<section id="setup" hidden aria-label="Set up this device"><div>
+<section id="setup" class="page" hidden aria-label="Set up this device"><div>
   <h2 id="setuptitle"></h2><p id="setupsay" role="status"></p>
   <button id="pad" hidden></button><div id="dots" hidden></div>
-  <div class="row" id="setuprow"></div>
+  <div id="setuprow"></div>
 </div></section>
-<section id="check" hidden aria-label="Check my phone"><div>
+<section id="check" class="page" hidden aria-label="Check my phone"><div>
   <h2>Check my phone</h2>
   <p id="checksay"></p>
   <canvas id="beatline" height="150" aria-label="The last eight seconds: bass level, with a mark for each beat shown"></canvas>
@@ -133,7 +202,7 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
   <div class="two"><button id="checkcopy">Copy as text</button><button id="checkclose">Close</button></div>
 </div></section>
 <div id="scale" aria-hidden="true"></div>
-<div id="toast" role="status"></div>
+<div id="toast" class="glass" role="status"></div>
 <input id="file" type="file" accept="audio/*" multiple hidden>
 
 <!-- =====================================================================
@@ -142,7 +211,7 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
      hist(pitch, age) is how every scene turns sound into shape.
      ===================================================================== -->
 <script type="x-shader" id="common">
-uniform vec2 uRes, uLook;
+uniform vec2 uRes, uLook; uniform float uOff;   // uOff: how far the centre has moved aside for a panel
 uniform float uTime, uFlow, uBass, uMid, uTreb, uLevel, uHead;
 uniform float uBeat, uGlow, uSnare, uHat;   // kick (movement), kick (light), snare, hi-hat: 1 on the hit, then fading
 uniform float uDrop, uRush, uTension;       // the drop itself, the high after it, the build-up before it
@@ -606,7 +675,7 @@ void main(){
   if(p.z-ro.z>34.) return;
   vec3 q=p-ro, k=webTurn(); q.xz*=rot(-k.x); q.yz*=rot(-k.y); q.xy*=rot(-k.z); float z=q.z; if(z<.35) return;
   float s=hist(b,z*.02), front=0.; for(int m=0;m<4;m++){ float g=uShock[m]; front+=exp(-pow((z-g*24.)*.5,2.))*(1.-g); }
-  vec2 m=uAspect>1.?vec2(1./uAspect,1.):vec2(1.,uAspect); gl_Position=vec4(q.xy/z*webFoc()*m,0.,1.);
+  vec2 m=uAspect>1.?vec2(1./uAspect,1.):vec2(1.,uAspect); gl_Position=vec4((q.xy/z*webFoc()-vec2(uOff,0))*m,0.,1.);
   float big=.03+.42*pow(j.x,11.), px=uPx*big*(1.+.35*s)*1.7/z, small=min(1.,px/2.2);
   gl_PointSize=clamp(px,2.2,uPx*.2);
   vS=small*smoothstep(.35,2.,z)*exp(-z*.045)*(.42+1.1*s+.9*front+.6*uHat*step(.7,b))*(aPos.w<.012?1.:.18);
@@ -632,7 +701,7 @@ void main(){
   float s=hist(d,0.), z=fract(c-uAway*uFlow*.045)*9.+.05;
   vec2 q=(vec2(a,b)*2.-1.)*7.; q*=rot(uFlow*.03);
   vec2 m=uAspect>1.?vec2(1./uAspect,1.):vec2(1.,uAspect);
-  gl_Position=vec4(q/z*1.4*m,0.,1.);
+  gl_Position=vec4((q/z*1.4-vec2(uOff,0))*m,0.,1.);
   vS=smoothstep(0.,.9,z)*smoothstep(9.,5.,z)*(.12+1.5*s*s); vC=mix(vec3(1.),pal(d*.7),.65);
   gl_PointSize=clamp(uPx*(.0055+.012*s)*(1.6/z+.5),1.8,uPx*.022);
 }
@@ -651,9 +720,9 @@ void main(){
 }
 </script>
 <script type="x-shader" id="post-f">
-uniform sampler2D uT,uG1,uG2; uniform vec2 uRes; uniform float uTime,uBeat,uGlow,uSnare,uDrop,uRush,uTension,uTwist,uWarp,uKal,uCalm; uniform sampler2D uAvg; uniform vec4 uShock; out vec4 o;
+uniform sampler2D uT,uG1,uG2; uniform vec2 uRes; uniform float uTime,uBeat,uGlow,uSnare,uDrop,uRush,uTension,uTwist,uWarp,uKal,uCalm,uOff; uniform sampler2D uAvg; uniform vec4 uShock; out vec4 o;
 vec2 fit; float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
-vec2 st(vec2 q){ return q/fit*.5+.5; }
+vec2 st(vec2 q){ q.x-=uOff; return 1.-abs(1.-abs(q/fit*.5+.5)); }        // mirrored at the borders, so nothing smears there
 vec3 glow(vec2 p){ return texture(uG1,p).rgb*.24+texture(uG2,p).rgb*.30; }
 /* Sharper enlargement than plain stretching: a five-tap Catmull-Rom filter, then a touch of edge contrast. */
 vec3 clear(vec2 p){
@@ -665,7 +734,7 @@ vec3 clear(vec2 p){
   return clamp(v+(c-(l+r+u+d)*.25)*.32,lo*.85,hi*1.12+.01);
 }
 void main(){
-  fit=uRes/min(uRes.x,uRes.y); vec2 q=(gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y);
+  fit=uRes/min(uRes.x,uRes.y); vec2 q=(gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y); q.x+=uOff;
   if(uKal>.001){ float r=length(q),a=atan(q.y,q.x)+uTime*.06,s=3.14159265/3.; a=abs(mod(a,s)-s*.5)-uTime*.03;
     vec2 k=vec2(cos(a),sin(a))*r; k=abs(mod(k+fit,4.*fit)-2.*fit)-fit; q=mix(q,k,uKal); }
   // Small, quick moves only: anything larger smears the picture. The scenes carry the beat in light and shape.
@@ -685,6 +754,35 @@ void main(){
   float lum=dot(c,vec3(.25,.6,.15)), sat=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)); c=max(mix(vec3(lum),c,1.+.42*(1.-sat)*(1.-uTension)),0.);   // vibrance: lifts muted colours most
   c*=1.-(.38+.6*uTension)*smoothstep(.7-.5*uTension,2.3-.8*uTension,r); c=pow(clamp(c,0.,1.),vec3(.95));
   o=vec4(c+(h(gl_FragCoord.xy+fract(uTime))-.5)*.010,1.);
+}
+</script>
+
+<script type="x-shader" id="glass-f">
+// One pane of glass behind a panel: frosted picture, bent at the rim, a lit edge and a soft shadow.
+// Brightness is capped, so white text stays readable over an exploding star.
+uniform sampler2D uT,uG1,uAvg; uniform vec2 uRes; uniform vec4 uBox; uniform float uRad,uAlpha,uPx,uKal,uTime,uGlow; out vec4 o;
+float box(vec2 p){ vec2 d=abs(p-uBox.xy)-uBox.zw+uRad; return length(max(d,0.))+min(max(d.x,d.y),0.)-uRad; }
+vec2 at(vec2 f){
+  if(uKal<.5) return f/uRes;
+  float m=min(uRes.x,uRes.y); vec2 fit=uRes/m, q=(f*2.-uRes)/m; float r=length(q),a=atan(q.y,q.x)+uTime*.06,s=3.14159265/3.; a=abs(mod(a,s)-s*.5)-uTime*.03;
+  vec2 k=vec2(cos(a),sin(a))*r; k=abs(mod(k+fit,4.*fit)-2.*fit)-fit; return k/fit*.5+.5; }
+void main(){
+  vec2 p=gl_FragCoord.xy; float d=box(p)/uPx;                      // in screen points: negative inside
+  float in1=smoothstep(.6,-.6,d), sh=.42*exp(-max(d,0.)/9.);
+  vec3 c=vec3(0);
+  if(d<1.){
+    vec2 e=vec2(1.,0.), n=normalize(vec2(box(p+e.xy)-box(p-e.xy),box(p+e.yx)-box(p-e.yx))+1e-5);
+    float w=clamp(1.+d/20.,0.,1.), bend=w*w*w;                     // 1 at the rim, 0 once 20 points in
+    vec2 s=p-n*bend*46.*uPx;
+    c=mix(texture(uT,at(s)).rgb,texture(uG1,at(s)).rgb,.75*bend);
+    c*=1.75/(1.+4.4*dot(texture(uAvg,vec2(.5)).rgb,vec3(.333)))*(.9+.25*uGlow); c=1.-exp(-c*1.5);
+    float g=dot(c,vec3(.25,.6,.15)); c=max(mix(vec3(g),c,1.35),0.); float m=max(c.r,max(c.g,c.b)); c*=.38/(.38+m)*1.12;
+    c=c*(.86+.5*bend)+vec3(.040,.035,.040);
+    float l=dot(n,vec2(-.447,.894)), rim=smoothstep(-2.2,-.5,d), lamp=.12+.62*pow(max(l,0.),2.)+.26*pow(max(-l,0.),3.);
+    c+=rim*lamp*(vec3(.75)+c*1.6)+bend*bend*(.045+.07*max(l,0.));
+    c+=(fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453)-.5)*.012;
+  }
+  float a=mix(sh,1.,in1)*uAlpha; o=vec4(c*in1*uAlpha,a);
 }
 </script>
 
@@ -1180,7 +1278,7 @@ const vertexCommon = src('common').replace('out vec4 outColor;', '');
 /* Starts whatever a scene needs. */
 function prepare(s){
   if (s.prog || s.begun) return;
-  s.begun = [begun(FULL, HEAD + src('common') + (s.with ? src(s.with) : '') + src(s.id) + '\nvoid main(){ vec3 c=scene((gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y)); outColor=vec4(clamp(c,0.,30.),1.); }')];
+  s.begun = [begun(FULL, HEAD + src('common') + (s.with ? src(s.with) : '') + src(s.id) + '\nvoid main(){ vec3 c=scene((gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y)+vec2(uOff,0)); outColor=vec4(clamp(c,0.,30.),1.); }')];
   if (s.with) s.begun.push(begun(HEAD + vertexCommon + src(s.with) + src(s.with + '-v'), HEAD + src(s.with + '-f')));
 }
 const ready = s => !!s.prog || !!s.begun && s.begun.every(done);
@@ -1211,7 +1309,7 @@ function points(s, P, n, w, h){
 const dustP = program(HEAD + vertexCommon + src('dust-v'), HEAD + src('dust-f'));
 const blurP = program(FULL, HEAD + 'uniform vec2 uP;' + src('blur-f'));
 const eyeP = program(FULL, HEAD + 'uniform sampler2D uT; out vec4 o; void main(){ o=vec4(textureLod(uT,vec2(.5),12.).rgb,.04); }');
-const postP = program(FULL, HEAD + src('post-f'));
+const postP = program(FULL, HEAD + src('post-f')), glassP = program(FULL, HEAD + src('glass-f'));
 const plain = gl.createVertexArray(); gl.bindVertexArray(plain);
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
@@ -1238,7 +1336,7 @@ function size(t, w, h){
   params(gl.TEXTURE_2D, gl.LINEAR, gl.CLAMP_TO_EDGE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
 }
-const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target(), eye = target(), tiny = target();
+const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target(), eye = target(), tiny = target(), f1 = target(), f1b = target(), f2 = target(), f2b = target();
 const bind = (unit, tex, kind = gl.TEXTURE_2D) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, tex); };
 
 const view = {
@@ -1280,7 +1378,7 @@ function caption(){
 
 function go(i){
   i = (i + SCENES.length) % SCENES.length; if (i === view.want) return;
-  view.want = i; view.warpDir = 1; view.sceneAge = 0; $('name').textContent = SCENES[i].name;
+  view.want = i; view.warpDir = 1; view.sceneAge = 0; nameScene(i);
 }
 
 /* The drop: jump straight to a new scene (or new colours) at full warp, with every shockwave at once. */
@@ -1290,9 +1388,13 @@ function onDrop(){
   v.warp = .5; v.warpDir = -1;
 }
 
+const sideways = matchMedia('(orientation:landscape) and (max-height:560px)');
 function step(dt){
   const v = view, a = audio; a.update(dt);
   v.time += dt; v.sceneAge += dt; v.idle += dt;
+  // On its side, the phone shows panels on the right. The scene glides over so its heart stays in the open part.
+  const open = sideways.matches && (!start.classList.contains('gone') ? start.querySelector('.go') : !bar.classList.contains('off') ? bar : null);
+  v.off = (v.off || 0) + ((open ? open.offsetWidth / innerHeight : 0) - (v.off || 0)) * (1 - Math.exp(-dt * 7)); if (Math.abs(v.off) < .0005) v.off = 0;
   // Speed follows the energy of the music and glides between values. Jolting the camera on every kick
   // looked like dropped frames, so kicks live in light, shape and shockwaves instead.
   const g = v.calm ? .4 : 1, want = .2 + .55 * a.level + g * (.35 * a.kick + .9 * a.tension + 3.2 * a.drop * a.drop + .5 * a.rush * a.level);
@@ -1330,7 +1432,7 @@ function step(dt){
 function music(u){
   const a = audio, g = view.calm ? .3 : 1;
   gl.uniform1f(u.uBeat, view.punch * g); gl.uniform1f(u.uGlow, a.glow * g); gl.uniform1f(u.uSnare, a.snare * g); gl.uniform1f(u.uHat, a.hat);
-  gl.uniform1f(u.uDrop, a.drop * g); gl.uniform1f(u.uRush, a.rush); gl.uniform1f(u.uTension, a.tension);
+  gl.uniform1f(u.uOff, view.off || 0); gl.uniform1f(u.uDrop, a.drop * g); gl.uniform1f(u.uRush, a.rush); gl.uniform1f(u.uTension, a.tension);
 }
 function common(P, w, h){
   const v = view, a = audio, u = P.u; gl.useProgram(P.p);
@@ -1377,6 +1479,32 @@ function draw(){
   gl.uniform1f(u.uKal, v.kal); gl.uniform1f(u.uCalm, v.calm ? 1 : 0); gl.uniform4fv(u.uShock, v.shocks);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   if (!folded && v.warp < .3) for (const [P, n] of crisp) points(s, P, n, W, H);
+  panes(W, H, dpr);
+}
+/* The glass behind whichever panels are showing. Costs nothing when none are, and otherwise only the area they cover. */
+const glassy = [...document.querySelectorAll('.glass')];
+function panes(W, H, dpr){
+  if (!$('setup').hidden || !$('check').hidden) return;
+  const list = []; for (const el of glassy) {
+    if (!el.offsetWidth) continue; const st = getComputedStyle(el); if (st.visibility === 'hidden') continue;
+    const a = +st.opacity * (start.contains(el) ? +getComputedStyle(start).opacity : 1); if (a > .01) list.push([el.getBoundingClientRect(), Math.min(parseFloat(st.borderTopLeftRadius), 40), a]);
+  }
+  if (!list.length) return;
+  const w = main.w, h = main.h, q = n => [Math.max(2, Math.round(w / n)), Math.max(2, Math.round(h / n))];
+  const fine = Math.max(2, Math.sqrt(w * h / 60000)), wide = fine * 3;               // always small, however sharp the scene is
+  size(f1, ...q(fine)); size(f1b, ...q(fine)); size(f2, ...q(wide)); size(f2b, ...q(wide));
+  blur(main, f1b, 1, 0, 0); blur(f1b, f1, 0, 1, 0); blur(f1, f2b, 1, 0, 0); blur(f2b, f2, 0, 1, 0); blur(f2, f2b, 1.6, 0, 0); blur(f2b, f2, 0, 1.6, 0);
+  const u = glassP.u; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(glassP.p);
+  bind(0, f2.tex); bind(2, f1.tex); bind(4, eye.tex); gl.uniform1i(u.uT, 0); gl.uniform1i(u.uG1, 2); gl.uniform1i(u.uAvg, 4);
+  gl.uniform2f(u.uRes, W, H); gl.uniform1f(u.uPx, dpr); gl.uniform1f(u.uKal, view.kal); gl.uniform1f(u.uTime, view.time); gl.uniform1f(u.uGlow, view.calm ? 0 : audio.glow);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.SCISSOR_TEST);
+  for (const [b, rad, a] of list) {
+    const m = 30 * dpr, x = b.left * dpr, y = H - b.bottom * dpr, bw = b.width * dpr, bh = b.height * dpr;
+    const x0 = Math.max(0, Math.floor(x - m)), y0 = Math.max(0, Math.floor(y - m)), x1 = Math.min(W, Math.ceil(x + bw + m)), y1 = Math.min(H, Math.ceil(y + bh + m)); if (x1 <= x0 || y1 <= y0) continue;
+    gl.scissor(x0, y0, x1 - x0, y1 - y0); gl.uniform4f(u.uBox, x + bw / 2, y + bh / 2, bw / 2, bh / 2); gl.uniform1f(u.uRad, rad * dpr); gl.uniform1f(u.uAlpha, a);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
 }
 
 /* Pacing. An even rhythm matters more than a high number, so frames are shown on a fixed beat: every refresh on
@@ -1427,7 +1555,7 @@ function loop(now){
   step(Math.min(Math.max(1, Math.round(ms / slot)) * slot, 100) / 1000);            // whole refreshes only, so motion never jitters
   const q = clockIn(); draw(); if (q) gl.endQuery(pace.timer.TIME_ELAPSED_EXT);
   if (audio.quiet > 7 && !setup.on) { audio.quiet = -25; toast(quietHelp(), 7000); }
-  syncPanel(); setupTick(); checkup(ms); caption(); hideSoon();
+  syncPanel(); setupTick(); if (!bar.classList.contains('off')) swatch(); checkup(ms); caption(); hideSoon();
 }
 
 function quietHelp(){
@@ -1440,6 +1568,31 @@ function quietHelp(){
 /* =============================== CONTROLS =============================== */
 let dragging = null, barUntil = 0;
 const bar = $('bar'), start = $('start');
+function nameScene(i){
+  $('name').textContent = SCENES[i].name; const w = $('where'); while (w.children.length < SCENES.length) w.append(document.createElement('i'));
+  [...w.children].forEach((d, j) => d.classList.toggle('on', j === i));
+}
+/* Touch. A press dents the button and lights the spot under the finger at once, with a small tick from the phone. */
+const buzz = kind => { if (phone?.haptic) phone.haptic(kind); else if (!phone && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(kind === 'tick' ? 4 : 9); };
+let held = null;
+addEventListener('pointerdown', e => {
+  const b = e.target.closest?.('button'); if (!b) return; const q = b.getBoundingClientRect(); lift(); held = b; b.pressed = performance.now();
+  b.style.setProperty('--x', e.clientX - q.left + 'px'); b.style.setProperty('--y', e.clientY - q.top + 'px'); b.classList.add('down'); buzz('press');
+}, true);
+function lift(){ const b = held; held = null; if (b) setTimeout(() => { if (held !== b) b.classList.remove('down'); }, Math.max(0, 90 - (performance.now() - b.pressed))); }   // even a quick tap is seen
+for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, lift, true);
+/* Sliders: the lit part starts at zero, and the bead clicks as it moves, more firmly as it passes zero. */
+function groove(el){
+  const at = v => (v - el.min) / (el.max - el.min) * 100 + '%'; el.style.setProperty('--z', at(0)); el.style.setProperty('--v', at(+el.value));
+}
+for (const [id, notch] of [['sens', 2], ['offset', 25]]) {
+  const el = $(id); let was = 0, finger = false; el.addEventListener('pointerdown', () => finger = true); addEventListener('pointerup', () => finger = false); addEventListener('pointercancel', () => finger = false);
+  el.addEventListener('input', () => {
+    if (finger && Math.abs(+el.value) <= notch / 2) el.value = 0; groove(el);
+    const n = Math.round(el.value / notch); if (n !== was) buzz(n === 0 ? 'press' : 'tick'); was = n;
+  }, true);
+}
+function swatch(){ view.colors.forEach((c, i) => { const m = Math.max(...c, .01), t = `rgb(${c.map(x => Math.round(255 * Math.sqrt(x / m)))})`; if ($('color').dataset['c' + i] !== t) { $('color').dataset['c' + i] = t; $('color').style.setProperty('--c' + (i + 1), t); } }); }
 const showBar = (ms = 5000) => { bar.classList.remove('off'); barUntil = performance.now() + ms; };
 function hideSoon(){ if (!bar.classList.contains('off') && performance.now() > barUntil && !bar.contains(document.activeElement?.matches?.(':focus-visible') ? document.activeElement : null)) bar.classList.add('off'); }
 
@@ -1510,7 +1663,7 @@ function openCheck(){
   const P = probe; Object.assign(P, { on: true, i: 0, t: 0, n: 0, late: 0, rows: SCENES.map(() => null), back: [view.want, view.auto], line: [] });
   view.auto = false; $('check').hidden = false; bar.classList.add('off'); jump(0);
 }
-function jump(i){ view.want = i; arrive(); view.warp = view.warpDir = 0; view.sceneAge = 0; $('name').textContent = SCENES[i].name; }
+function jump(i){ view.want = i; arrive(); view.warp = view.warpDir = 0; view.sceneAge = 0; nameScene(i); }
 function closeCheck(){ const P = probe; P.on = false; $('check').hidden = true; [, view.auto] = P.back; jump(P.back[0]); }
 function checkup(ms){
   const P = probe, a = audio, E = a.stage.engine, now = a.clock(); if (!P.on) return;
@@ -1556,8 +1709,8 @@ $('checkcopy').onclick = async () => {
     const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); toast(ok ? 'Copied.' : 'Copying is blocked here. Take a screenshot instead.'); }
 };
 $('source').onclick = () => { start.classList.remove('gone'); bar.classList.add('off'); };
-$('sens').value = audio.sens; $('sens').oninput = e => { audio.sens = +e.target.value; store.set('sens', audio.sens); };
-press('calm', view.calm); $('name').textContent = SCENES[0].name;
+$('sens').value = audio.sens; groove($('sens')); $('sens').oninput = e => { audio.sens = +e.target.value; store.set('sens', audio.sens); };
+press('calm', view.calm); nameScene(0);
 /* Sync: tap along, or nudge by hand. Remembered for each speaker or pair of headphones. */
 let taps = [], choices = [];
 /* Several delays can fit the same taps, and only the listener knows which one is right. So show it and ask. */
@@ -1598,7 +1751,7 @@ async function playClicks(){
 $('pad').addEventListener('pointerdown', e => {
   e.preventDefault(); if (setup.step !== 'tap') return; const S = setup.run, t = audio.clock() - Math.max(0, performance.now() - e.timeStamp) / 1000;
   if (S.heard.length < 2) return; if (S.taps.length && t - S.taps[S.taps.length - 1] > 3.2) S.taps = [];
-  S.tap(t); [...$('dots').children].forEach((d, i) => d.classList.toggle('on', i < S.taps.length)); navigator.vibrate?.(8);
+  S.tap(t); [...$('dots').children].forEach((d, i) => d.classList.toggle('on', i < S.taps.length));
   const r = S.result(); if (!r) return;
   if (!r.steady) { if (S.taps.length < 14) $('setupsay').textContent = 'A little uneven. Keep going, a few more.'; else { S.taps = []; [...$('dots').children].forEach(d => d.classList.remove('on')); $('setupsay').textContent = "Let's start the count again. Tap exactly with the click."; } return; }
   setup.delay = r.delay; setup.step = 'confirm'; $('dots').hidden = true; ask();
@@ -1629,7 +1782,7 @@ function setupTick(){
 $('newgo').onclick = openSetup; $('newlater').onclick = () => { store.set('later-' + audio.route.id, dismissed() + 1); offerNothing(); };
 $('setupagain').onclick = () => { $('syncbox').hidden = true; $('sync').setAttribute('aria-expanded', false); openSetup(); };
 function showOffset(){
-  const ms = Math.round(audio.offset() * 1000); $('offset').value = ms; $('offsetval').textContent = (ms > 0 ? '+' : '') + ms + ' ms';
+  const ms = Math.round(audio.offset() * 1000); $('offset').value = ms; groove($('offset')); $('offsetval').textContent = (ms > 0 ? '+' : '') + ms + ' ms';
 }
 function setOffset(ms){ store.set(audio.syncKey(), Math.round(clamp(ms, -400, 650))); showOffset(); }
 function onRoute(){
@@ -1683,7 +1836,7 @@ function warmUp(){
 setTimeout(warmUp, 1500);
 window.viz = { audio, view, step, draw, go, shock, SCENES, pace, tune, refresh, beatMs, sceneProgram, arrive, caption, pause(){ running = false; } };
 requestAnimationFrame(t => {
-  last = t; loop(t); start.removeEventListener('click', window.early); if (phone) console.warn('ready');
+  last = t; loop(t); document.body.classList.add('lit'); start.removeEventListener('click', window.early); if (phone) console.warn('ready');
   const id = window.early.id; if (id) { $(id).style.opacity = ''; $(id).click(); }
 });
 }

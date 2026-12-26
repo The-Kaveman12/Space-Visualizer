@@ -13,6 +13,7 @@ import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
@@ -80,6 +81,11 @@ public final class MainActivity extends Activity {
     private final class Bridge {
         @JavascriptInterface public String frames() { return AudioTap.frames(); }
         @JavascriptInterface public String route() { return output.json(); }
+        /** A small physical tick, honouring the phone's own touch-feedback setting. */
+        @JavascriptInterface public void haptic(String kind) {
+            int feel = "tick".equals(kind) ? HapticFeedbackConstants.CLOCK_TICK : HapticFeedbackConstants.VIRTUAL_KEY;
+            runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(feel));
+        }
         @JavascriptInterface public boolean clicks(boolean on) { if (on) return clicks.start(); clicks.stop(); return true; }
         @JavascriptInterface public String about() {
             AudioManager audio = getSystemService(AudioManager.class);

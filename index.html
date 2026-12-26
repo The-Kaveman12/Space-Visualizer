@@ -200,7 +200,10 @@ uniform float uTime, uFlow, uBass, uMid, uTreb, uLevel, uHead;
 uniform float uBeat, uGlow, uSnare, uHat;   // kick (movement), kick (light), snare, hi-hat: 1 on the hit, then fading
 uniform float uDrop, uRush, uTension;       // the drop itself, the high after it, the build-up before it
 uniform vec3 uA, uB, uC;
-uniform vec4 uShock;            // progress 0..1 of the last four beats
+uniform vec4 uShock, uSnap;     // progress 0..1 of the last four beats, and of the last four snares
+uniform vec4 uShockId, uSnapId; // a number of its own for each, so every hit can strike somewhere else
+uniform vec3 uTune;             // the melody: its pitch 0..1, how clearly it stands out, and how full the passage is
+uniform float uSway, uPick;     // a slow swing in time with the beat, and a new random number on every hi-hat
 uniform sampler2D uHist;
 uniform sampler3D uNoise;
 out vec4 outColor;
@@ -222,7 +225,7 @@ vec3 pal(float t){
 }
 
 void orbit(vec2 uv,float dist,float yaw,float pitch,float roll,float foc,out vec3 ro,out vec3 rd){
-  uv*=rot(roll); yaw+=uLook.x; pitch=clamp(pitch+uLook.y,-1.45,1.45);
+  uv*=rot(roll+.010*uSway); yaw+=uLook.x+.022*uSway; pitch=clamp(pitch+uLook.y,-1.45,1.45);
   ro=dist*vec3(cos(pitch)*sin(yaw),sin(pitch),cos(pitch)*cos(yaw));
   vec3 f=-normalize(ro), r=normalize(cross(f,vec3(0,1,0))), u=cross(r,f);
   rd=normalize(f*foc+r*uv.x+u*uv.y);
@@ -231,7 +234,7 @@ float starLayer(vec3 d,float n,float keep){
   vec3 p=d*n, id=floor(p), h=hash3(id);
   if(h.x>keep) return 0.;
   float r=length(fract(p)-.5-(h.yzx-.5)*.6);
-  float tw=.45+1.2*hist(h.y,0.)+1.1*uHat*step(.5,h.z);
+  float tw=.45+1.2*hist(h.y,0.)+5.*uHat*step(.80,fract(h.z*7.3+uPick));          // each hi-hat lights a different handful
   return pow(max(0.,1.-r*4.5),3.)*tw*(.4+h.z);
 }
 vec3 sky(vec3 d){
@@ -263,9 +266,13 @@ vec4 disc(vec3 h,vec3 v){
   vec3 vel=normalize(vec3(-h.z,0.,h.x));
   float dop=pow(1./(1.+.62/sqrt(r*.5)*dot(vel,normalize(v))),2.4);
   vec3 c=mix(vec3(1.,.86,.66),pal(k*.62+.02),smoothstep(-.08,.22,k));
-  float e=(.16+(.5*uBass+1.5*uGlow)*(1.-k)*(1.-k)+2.8*s*s)*(1./(.4+k*2.2));
-  for(int i=0;i<4;i++){ float g=uShock[i]; e+=3.6*exp(-pow((r-2.-g*7.)*2.2,2.))*(1.-g); }
-  return vec4(c*e*d*dop,clamp(d*1.15,0.,.94));
+  float e=(.17+(.45*uBass+.35*uGlow)*(1.-k)*(1.-k)+3.1*s*s)*(1./(.4+k*2.2)), clump=0.;
+  for(int i=0;i<4;i++){                      // a clump falls in on every kick: it circles faster and stretches out as it sinks
+    float g=uShock[i]; if(g>=1.) continue; float q=g*g*(3.-2.*g), rb=mix(6.9,2.15,q), ab=uShockId[i]*TAU-g*2.2-7.5*q, back=fract((a-ab)/TAU+1.)*TAU, len=.22+1.9*q, w=1.7+2.2*q;
+    float front=TAU-back, tail=exp(-pow((r-rb-min(back,2.6)*.30*(1.-q))*w,2.))*exp(-back/len)*smoothstep(5.2,3.2,back), head=exp(-pow((r-rb)*w,2.))*exp(-front*front*26.); clump+=max(tail,head)*(1.-.55*g)*smoothstep(0.,.04,g);
+    e+=.9*exp(-pow((r-2.-g*7.)*2.6,2.))*(1.-g);
+  }
+  c=c*e*d+mix(c,vec3(1.,.93,.8),.55)*clump*(.35+d)*3.4; return vec4(c*dop,clamp(d*1.15+clump*.5,0.,.94));
 }
 vec3 scene(vec2 uv){
   vec3 ro,p,v;
@@ -283,73 +290,147 @@ vec3 scene(vec2 uv){
     vec3 q=m+v*dt*.5; near=min(near,length(p+(q-p)*clamp(-dot(p,q-p)/dot(q-p,q-p),0.,1.)));
     float jw=.13+.045*y;                     // polar jets: a steady beam with bass pulses running up it
     float jet=exp(-rho*rho/(jw*jw))*smoothstep(.9,1.8,y)*exp(-y*.22);
-    float js=hist(.06,y*.075); col+=T*mix(uC,vec3(1),.25)*jet*dt*(.42+1.1*js*js+1.3*uSnare);
+    if(jet>.004){ float js=hist(.06,y*.075), knot=0.; for(int k=0;k<4;k++){ float g=uSnap[k]; knot+=exp(-pow((y-1.1-g*8.5)*1.5,2.))*(1.-g)*smoothstep(0.,.03,g); }
+    col+=T*mix(uC,vec3(1),.25+.35*min(1.,knot))*jet*dt*(.30+.9*js*js+5.5*knot); }
     if(q.y*p.y<0.){ vec4 d=disc(mix(p,q,p.y/(p.y-q.y)),v); col+=T*d.rgb; T*=1.-d.a; }
     p=q;
   }
-  if(!fell) col+=T*sky(normalize(v));
+  if(!fell){                                 // a bright star passes behind the hole, carried by the melody. Near the middle its light wraps into a ring
+    vec3 d=normalize(v), back=-normalize(ro), si=normalize(cross(back,vec3(0,1,0))), up=cross(si,back), at=normalize(back+si*(.30*sin(uTime*.11)+.34*(uTune.x-.5))+up*(.05+.10*sin(uTime*.083)));
+    float m=max(0.,1.-dot(d,at)); col+=T*(sky(d)+mix(vec3(1.,.95,.88),uC,.35)*(.45+.9*uTune.y+.5*uMid)*(.00030/(m+.00012)+.10*exp(-m*260.)));
+  }
   col+=T*uB*exp(-pow((near-1.5)*7.,2.))*(.2+1.6*uHat+.5*uTreb)*(fell?.0:1.);
   return col;
 }
 </script>
 
 <script type="x-shader" id="s-worm">
-// A bending tunnel whose wall is the song itself: around = pitch, ahead = the past.
-vec2 path(float z){ return vec2(sin(z*.07)*1.5+sin(z*.031)*1.2,cos(z*.057)*1.3); }
-vec3 scene(vec2 uv){
-  float z0=uFlow*4.;
-  vec3 ro=vec3(path(z0),z0), f=normalize(vec3(path(z0+4.),z0+4.)-ro);
-  vec3 r=normalize(cross(vec3(0,1,0),f)), u=cross(f,r);
-  uv*=rot(uFlow*.05);
-  vec3 rd=normalize(f*(1.12-.1*uBeat+.2*uTension-.12*uDrop)+r*uv.x+u*uv.y);
-  rd.xz*=rot(uLook.x); rd.yz*=rot(uLook.y);
-  float t=.15, glow=0.; vec3 col=vec3(0), gc=vec3(0); bool hit=false;
-  float a=0.,h=0.,zc=0.,ac=0.,last=.4,face=0.; vec3 p;
-  for(int i=0;i<54;i++){
-    p=ro+rd*t; vec2 q=p.xy-path(p.z);
-    float rr=length(q); a=atan(q.y,q.x)+p.z*.05;
-    ac=(floor(a/TAU*36.)+.5)/36.*TAU; zc=floor(p.z)+.5;
-    float dist=max(0.,p.z-z0);
-    h=hist(mir(ac),max(0.,zc-z0)/52.);
-    float d=2.35-h*h*mix(.3,1.05,smoothstep(2.,13.,zc-z0))-rr;
-    if(d<.012*(1.+t*.1)){
-      hit=true;
-      if(d<-.03){                            // ran into the end of a raised panel: find its face
-        float a0=t-last, b0=t;
-        for(int k=0;k<6;k++){
-          float m=(a0+b0)*.5; p=ro+rd*m; q=p.xy-path(p.z);
-          float am=atan(q.y,q.x)+p.z*.05, cm=(floor(am/TAU*36.)+.5)/36.*TAU, zm=floor(p.z)+.5, hm=hist(mir(cm),max(0.,zm-z0)/52.);
-          if(2.35-hm*hm*mix(.3,1.05,smoothstep(2.,13.,zm-z0))-length(q)<0.){ b0=m; a=am; ac=cm; zc=zm; h=hm; } else a0=m;
+// A passage between the stars: a road of light winding through a canyon of glowing gas.
+// Where the gas parts you see what you are travelling past: ringed worlds, galaxies, stars.
+// The road is the song: bass in the middle, treble at the edges, the last seconds running ahead. Kick: a wave of light races up it.
+// Snare: lightning from the canyon wall. Hi-hats: the lamps along the edges. Melody: the light we follow. Build-up and drop: the far mouth opens and we go through.
+const float TUBE=5., SPAN=64.;
+vec2 path(float z){ return vec2(sin(z*.041)*8.+sin(z*.0173+1.)*8.+sin(z*.103+2.)*2.3,cos(z*.033)*5.2+sin(z*.057)*1.9+sin(z*.121)*.55); }
+vec2 slope(float z){ return vec2(cos(z*.041)*.328+cos(z*.0173+1.)*.138+cos(z*.103+2.)*.237,-sin(z*.033)*.172+cos(z*.057)*.108+cos(z*.121)*.067); }
+vec3 place(float n){ return hash3(vec3(n,7.,3.)); }                    // what waits at station n, and on which side
+float side(float n){ float a=.18+.75*place(n).x; return mod(n,2.)<.5?a:3.14159-a; }      // left or right, a little above the road
+float beat(float z,float z0){ float e=0.; for(int i=0;i<4;i++){ float g=uShock[i]; e+=exp(-pow((z-z0-3.5-g*(14.+34.*g))*(1.15-.75*g),2.))*(1.-g)*smoothstep(0.,.02,g); } return e; }
+const float HALF=2.3, LANES=14., CELL=.52, LOW=2.35;
+float ground(float z){ return path(z).y-LOW; }
+// Where the ray meets the road. It climbs and dips, so walk along until it is crossed, then close in.
+float road(vec3 ro,vec3 rd){
+  float t=.7, a=t, side0=ro.y+rd.y*t-ground(ro.z+rd.z*t); for(int i=0;i<26;i++){
+    t*=1.19; float d=ro.y+rd.y*t-ground(ro.z+rd.z*t); if(d*side0<0.){ float b=t; for(int k=0;k<5;k++){ float m=(a+b)*.5; if((ro.y+rd.y*m-ground(ro.z+rd.z*m))*side0>0.) a=m; else b=m; } return (a+b)*.5; }
+    a=t; if(t>66.) break;
+  }
+  return 99.;
+}
+vec3 lanes(float x,float z,float z0,float up,float pix,out float a){               // one level of the road. up: how high above the ground, 0..1
+  float ax=abs(x)*LANES, id=floor(ax), h=hist((id+.5)/LANES,max(0.,floor(z/CELL)*CELL-z0)/54.); h*=h; vec2 c=vec2(fract(ax),fract(z/CELL));
+  float w=min(.45,pix*LANES/HALF*.7), wz=min(.45,pix*3.4), box=smoothstep(.07-w*.5,.10+w,c.x)*smoothstep(.93+w*.5,.90-w,c.x)*smoothstep(.06,.10+wz,c.y)*smoothstep(.94,.90-wz,c.y)*step(abs(x),1.);
+  vec3 t=mix(pal((id+.5)/LANES*.75+.04),vec3(1),.12+.25*h); a=0.;
+  if(up<.01){ float rn=hash(vec2(id*7.+sign(x),floor(z/CELL))), dust=smoothstep(.25,.75,noise(vec3(x*9.,z*1.3,4.)))*step(abs(x),1.);          // icy grit, as in Saturn's rings
+    a=(.35+.5*dust)*step(abs(x),1.03); return mix(vec3(.75,.8,.95),t,.6)*dust*(.05+.22*rn)*(.5+.5*box)+t*box*1.35*h; }
+  float top=h*.95; if(top<up) return vec3(0); a=box*.45; return t*box*(.10+.5*h*up+1.1*smoothstep(.17,0.,top-up));
+}
+vec3 galaxy(vec2 v,float tilt,float h){
+  v.y/=tilt; float r=length(v), a=atan(v.y,v.x), arm=pow(.5+.5*cos(a*2.-log(r+.04)*4.4+uTime*.05),2.), dust=noise(vec3(v*5.,h*20.));
+  return (mix(mix(uC,uB,h),vec3(.8,.88,1.),.3)*(.15+1.8*arm*(.4+dust))*exp(-r*2.7)+vec3(1.,.84,.6)*(exp(-r*r*40.)*2.+exp(-r*5.)*.5))*smoothstep(1.6,.9,r);
+}
+vec3 stations(vec3 ro,vec3 rd,float z0,out float hid){
+  vec3 c=vec3(0); hid=0.;
+  for(int i=1;i>=0;i--){
+    float n=floor((z0+8.)/SPAN)+float(i), z=(n+.62)*SPAN, kind=mod(n,3.), sa=side(n); vec3 h=place(n);
+    vec3 at=vec3(path(z)+vec2(cos(sa),sin(sa)*.8)*(kind<.5?15.:23.),z), o=at-ro; float b=dot(o,rd); if(b<0.) continue; vec3 m=ro+rd*b-at; float far=length(m), fog=exp(-b*.010);
+    if(kind<.5){
+      float R=6.2; vec3 L=normalize(vec3(-cos(sa)*.4,.55,-.75)), ax=normalize(vec3(.42,.85,.30)); float d=R*R-far*far;
+      float tr=dot(at-ro,ax)/dot(rd,ax); vec3 rp=ro+rd*tr-at; float rr=length(rp)/R, tp=b-sqrt(max(0.,d)); vec3 w=uB*exp(-max(0.,far-R)*1.5)*.30;
+      if(d>0.){ vec3 k=(ro+rd*tp-at)/R; float tb=fbm(k*vec3(2.,4.,2.)+n), lat=dot(k,ax)*3.4+(tb-.5)*1.1, day=smoothstep(-.12,.8,dot(k,L)), e=hist(clamp(abs(lat)*.28,0.,1.),0.);
+        w=mix(mix(uA,uC,smoothstep(.3,.7,noise(vec3(4.,lat*3.,n)))),vec3(1.,.95,.88),smoothstep(.55,.8,tb)*.5)*(.45+.6*noise(vec3(9.,lat*10.,n)))*day*1.1+pal(abs(lat)*.2)*e*e*(1.-day)*1.3+mix(uB,vec3(1),.4)*pow(1.-max(0.,dot(k,-rd)),3.)*(.10+day); hid=1.; }
+      if(tr>0.&&rr>1.35&&rr<2.35&&!(d>0.&&tr>tp)){ float f=rr-1.35, g=hist(f,.02), dn=smoothstep(.30,.62,noise(vec3(rr*17.,n,4.))); w=mix(w,mix(vec3(.9,.85,.78),pal(f),.5)*.55+pal(f)*g*g*2.,dn*.85); hid=max(hid,dn*.85); }
+      c=c*(1.-hid)+w*fog;
+    }else if(kind<1.5){ vec3 r=normalize(cross(vec3(0,1,0),rd)), u=cross(rd,r); c+=galaxy(vec2(dot(m,r),dot(m,u))*rot(h.y*6.)/12.,.35+.4*h.z,h.y)*(.8+1.1*hist(.35,0.))*fog; }
+    else { float k=far/b, an=atan(m.y,m.x); c+=mix(vec3(1.,.93,.82),uA,.3)*(.0014/(k*k+.0002)+exp(-k*8.)*(.30+.5*pow(noise(vec3(cos(an)*4.,sin(an)*4.,uTime*.3)),3.)))*(.7+.9*hist(.2,0.))*fog; }
+  }
+  return c;
+}
+uniform sampler2D uCloud; vec4 soft4;
+// The canyon of gas, up to the road. Clouds are soft, so this runs at half size in a pass of its own.
+vec4 canyon(vec3 ro,vec3 rd,float z0,float ts){
+  vec3 col=vec3(0); float T=1.;
+  vec4 lately=max(1.-uSnap,0.), waves=max(1.-uShock,0.); float share=1./(1.+1.6*max(0.,dot(lately,vec4(1))-1.)), part=1./(1.+.9*max(0.,dot(waves,vec4(1))-1.));          // in a drum roll the strikes share their light
+  float t=6.; vec3 bolt[4]; for(int i=0;i<4;i++){ float id=uSnapId[i], z=z0+11.+7.*fract(id*7.); bolt[i]=vec3(path(z)+vec2((fract(id*3.)<.5?-1.:1.)*(HALF+1.),TUBE*.7),z); }
+  // The wall opens toward each station, well before we reach it. No more than two are in sight.
+  float span0=floor((z0+8.)/SPAN), s0=side(span0), s1=side(span0+1.); vec2 w0=vec2(cos(s0),sin(s0)*.8), w1=vec2(cos(s1),sin(s1)*.8); bool struck=min(min(uSnap.x,uSnap.y),min(uSnap.z,uSnap.w))<1.;
+  for(int i=0;i<34;i++){
+    float st=.40+t*.040; if(t>ts) break;
+    vec3 p=ro+rd*t; vec2 q=p.xy-path(p.z); float l=length(q), ahead=p.z-z0;
+    if(l>TUBE*.62){
+      vec2 n2=texture(uNoise,vec3(p.xy*.27,p.z*.24)/16.+.21).rg; float n=mix(n2.r,n2.g,.62);
+      float shell=smoothstep(TUBE*.62,TUBE*1.25,l)*smoothstep(TUBE*3.3,TUBE*1.9,l), sp=(p.z+8.)/SPAN, y1=(fract(sp)-.42)/.40, gap=smoothstep(1.,.45,abs(y1))*smoothstep(-.35,.55,dot(q/l,floor(sp)>span0?w1:w0)); float d0=n+.20*shell-.42*gap-.10*uDrop;
+      if(d0>.56){
+        vec2 n3=texture(uNoise,p*1.25/16.).rg-.5; d0+=n3.g*.13+n3.r*.12; if(ahead<34.) d0+=(noise(p*5.3)-.5)*.055; float d=smoothstep(.60,.72,d0)*shell*smoothstep(8.,17.,t);
+        if(d>.01){
+          float lit=clamp(.42+(n-mix(n2.r,soft(vec3((p.xy-q*.10)*.27,(p.z+2.2)*.24)+3.36),.62))*5.5,0.,1.5), a=atan(q.y,q.x), pitch=mir(a+p.z*.05), h=hist(pitch,ahead/50.); h*=h;
+          vec3 base=pal(n2.r*1.5+p.z*.006), e=base*(.030+.30*lit*lit*(.30+ahead*.020))+mix(base,vec3(1.,.9,.8),.35)*lit*(.95*h+1.25*part*beat(p.z,z0)*(1.-exp(-ahead*.3)));
+          if(struck) for(int k=0;k<4;k++){ float g=uSnap[k]; vec3 o=p-bolt[k]; e+=mix(uC,vec3(1),.5)*(1.-g)*(1.-g)*step(g,.999)*share*2.2/(1.+.22*dot(o,o)); }
+          e=mix(e,mix(mix(uB,uC,.4),vec3(1),.25)*.34,1.-exp(-ahead*ahead*.00042));          // distance dissolves into light
+          float al=1.-exp(-d*st*1.7); col+=T*al*e; T*=1.-al; if(T<.03) break;
         }
-        t=b0; p=ro+rd*t; face=1.;
       }
-      break;
     }
-    float st=clamp(d*.72,.035,1.6);
-    gc+=pal(mir(ac)*.55+zc*.012)*h*h*exp(-d*5.)*st*exp(-t*.035);
-    t+=st; last=st; if(t>48.) break;
+    t+=st; if(t>62.) break;
   }
-  col+=gc*.55;
-  if(hit){
-    vec2 cell=vec2(fract(a/TAU*36.),fract(p.z));
-    vec2 e=smoothstep(vec2(0),vec2(.14,.07),cell)*smoothstep(vec2(0),vec2(.14,.07),1.-cell);
-    float box=e.x*e.y;
-    vec3 base=pal(mir(ac)*.55+zc*.012);
-    float n=soft(vec3(cos(a)*3.,sin(a)*3.,p.z*.6));
-    vec3 c=base*(.09+.3*n*n+1.05*h*h*mix(.26,1.,smoothstep(1.,14.,t))+.08*uSnare*step(.6,hash(vec2(ac*9.,zc))))*box+base*(1.-box)*(.02+.12*h);
-    for(int i=0;i<4;i++){ float g=uShock[i]; c+=mix(base,vec3(1),.2)*.5*smoothstep(0.,.12,g)*smoothstep(2.,9.,t)*exp(-pow((p.z-z0-3.-g*44.)*.5,2.))*(1.-g); }
-    c=mix(c,base*(.05+1.1*h*h)+base*.5*uGlow*h,face);
-    col+=c*exp(-t*.045);
+  return vec4(col,T);
+}
+vec3 scene(vec2 uv){
+  float z0=uFlow*6.; vec3 ro=vec3(path(z0),z0), f=normalize(vec3(path(z0+17.)-vec2(0.,.9),z0+17.)-ro), r=normalize(cross(vec3(0,1,0),f)), u=cross(f,r);
+  float bank=dot(slope(z0+10.)-slope(z0),vec2(1.,0.))*-1.1; uv*=rot(bank+.02*uSway);          // lean into the bends
+  vec3 rd=normalize(f*(1.05-.05*uBeat+.22*uTension-.22*uDrop)+r*uv.x+u*uv.y); rd.xz*=rot(uLook.x); rd.yz*=rot(uLook.y);
+  float pix=2./min(uRes.x,uRes.y), ts=road(ro,rd);
+#ifdef SOFT
+  float zr=ro.z+rd.z*ts; if(abs(ro.x+rd.x*ts-path(zr).x)>HALF*1.05) ts=99.;          // beside the road the clouds go on below it
+  soft4=canyon(ro,rd,z0,ts); return vec3(0);
+#else
+  // ---- the road
+  vec3 way=vec3(0); float solid=0.;
+  if(ts<70.){
+    float down=rd.y-slope(ro.z+rd.z*ts).y*rd.z, s=1.; down=min(abs(down),1.)*sign(down); if(abs(down)<.02) down=.02*sign(down+1e-6);
+    for(int i=7;i>=0;i--){                                                    // from the tops of the blocks down to the ground
+      float up=float(i)/8., t1=ts+(down<0.?1.:-1.)*-up*.8/abs(down); if(t1<.8||s<.05||abs(t1-ts)>ts*.5) continue; vec3 p=ro+rd*t1; float x=(p.x-path(p.z).x)/HALF, ahead=p.z-z0; if(abs(x)>1.7) continue;
+      float px=pix*t1/max(.15,abs(down)), fade=exp(-ahead*.028)*smoothstep(64.,42.,t1), near=.30+.70*smoothstep(1.5,13.,ahead), a; vec3 c=lanes(x,p.z,z0,up,pix*t1,a)*near;          // the blocks under us stay deep in colour: this close, they would strobe
+      if(i==0){
+        float run=beat(p.z,z0), rail=abs(abs(x)-1.04)*HALF, rw=max(.022,pix*t1*.8), lampz=fract(p.z/3.2)-.5, ln=floor(p.z/3.2), pick=step(.45,fract(hash(vec2(ln,sign(x)))*7.+uPick));
+        c+=pal(abs(x)*.7+.05)*run*(.20+.9*step(abs(x),1.))*.9+mix(uB,vec3(1),.35)*(exp(-rail*rail/(rw*rw))*.022/rw*(.9+2.2*run)*2.+exp(-rail*3.2)*(.10+.5*run));
+        float lp=length(vec2(rail,lampz*3.2)); c+=mix(uC,vec3(1),.45)*(.0045/(lp*lp+.004+px*px*.05))*(.18+3.2*uHat*pick);
+        a=max(a,exp(-rail*rail/(rw*rw))*.8);
+      }
+      way+=s*c*fade; s*=1.-a*fade;
+    }
+    solid=1.-s;
   }
-  col+=mix(uB,vec3(1),.45)*(1.-exp(-t*t*.0006))*(.14+.3*uBass+.34*uGlow+.35*uTension);   // light at the far end
-  float R=length(uv), an=atan(uv.y,uv.x)/TAU+.5;                    // star streaks
-  for(int i=0;i<2;i++){
-    float N=40.+34.*float(i), id=floor(an*N), rn=hash(vec2(id,float(i)*7.+1.));
-    float s=fract((.4+rn)/(R+.03)*.35+uFlow*(.4+.5*rn)+rn*9.);
-    float w=smoothstep(.26,.0,abs(fract(an*N)-.5));
-    col+=vec3(1.,.95,.9)*(1.-.5*uDrop)*w*smoothstep(.84,.98,s)*smoothstep(1.,.985,s)*step(rn,.3)*smoothstep(.12,.8,R)*(.2+1.1*hist(rn*2.,0.)+1.6*uHat);
+  for(int i=0;i<4;i++){                                                       // lightning: from the wall down to the edge of the road
+    float g=uSnap[i]; if(g>=1.) continue; float id=uSnapId[i], zs=z0+10.+7.*fract(id*7.)-g*3., tb=(zs-ro.z)/rd.z; if(tb<0.||(tb>ts&&ts<70.)) continue;
+    vec3 p=ro+rd*tb; vec2 q=p.xy-path(zs); float sd=fract(id*3.)<.5?-1.:1., lean=1.3+2.2*fract(id*13.); vec2 A=vec2(sd*HALF*1.04,-LOW), B=vec2(sd*(HALF+lean),TUBE*1.05), D=B-A; float L=length(D), y=dot(q-A,D)/(L*L); if(y<-.02||y>1.02) continue;
+    float o=dot(q-A,vec2(-D.y,D.x))/L, sh=floor(g*8.)*3.7+id*40., zig=(abs(fract(y*3.+sh)-.5)*2.-.5)*.62+(abs(fract(y*8.+sh*1.7)-.5)*2.-.5)*.26+(abs(fract(y*21.+sh*2.3)-.5)*2.-.5)*.09, env=smoothstep(0.,.12,y)*smoothstep(1.,.85,y);
+    float d1=abs(o-zig*env), d2=abs(o-zig*env*.6-(y-.35)*1.5-(abs(fract(y*11.+sh)-.5)*2.-.5)*.2), lw=max(.020,pix*tb);
+    way+=mix(uC,vec3(1),.7)*(lw/(d1+lw)*exp(-d1*2.2)+step(.35,y)*.45*lw/(d2+lw)*exp(-d2*4.)*smoothstep(.95,.6,y))*(1.-g)*(1.-g)*7.;
   }
+  // ---- the canyon, drawn beforehand at half size
+  vec4 gas=texture(uCloud,gl_FragCoord.xy/uRes); vec3 col=gas.rgb+gas.a*way; float T=gas.a*(1.-solid);
+  // ---- outside, and the far mouth
+  if(T>.03){
+    float hid; vec3 st=stations(ro,rd,z0,hid); col+=T*(st+sky(rd)*1.3*(1.-hid));
+    vec3 e=normalize(vec3(path(z0+58.),z0+58.)-ro); float md=length(rd-e), mr=.045+.11*uTension+.6*uDrop, k=md/mr; vec3 x=rd-e; float ma=atan(dot(x,u),dot(x,r));
+    vec3 other=mix(uC,vec3(1.,.95,.88),.45)*(.35+1.3*exp(-k*k*5.))+pal(k*.4+.5)*pow(.5+.5*cos(ma*2.+log(k+.1)*4.-uTime*.4),2.)*.9;
+    col+=T*(other*smoothstep(1.05,.9,k)*(.9+.5*uBass+.8*uTension)+mix(uC,vec3(1),.5)*exp(-abs(k-1.)*7.)*.6+mix(uB,vec3(1),.35)*exp(-md*5.)*(.30+.35*uBass));
+  }
+  // ---- the light we follow
+  float an=-2.2+4.4*uTune.x+.25*sin(uTime*.5), zz=z0+14.; vec3 g=vec3(path(zz)+vec2(sin(an),-cos(an))*1.9,zz)-ro; float b=dot(g,rd), dl=length(rd*b-g)/14.; float on=.40+1.2*uTune.y+.4*uMid;
+  col+=mix(vec3(1.,.95,.86),uA,.25)*on*(.00010/(dl*dl+.00006)+.0010/(dl+.015));
+  for(int i=1;i<8;i++){ float k=float(i)*.5; vec3 s=vec3(path(zz-k)+vec2(sin(an-.06*k),-cos(an-.06*k))*(1.9+.03*k),zz-k)-ro; float bb=dot(s,rd), ds=length(rd*bb-s)/length(s); col+=mix(uA,vec3(1),.2)*on*.00005/(ds*ds+.00005)*exp(-k*.6); }
   return col;
+#endif
 }
 </script>
 
@@ -366,7 +447,7 @@ vec3 moon(vec3 ro,vec3 rd,vec3 c,float r,vec3 tint,inout float tmin,vec3 col){
 vec3 scene(vec2 uv){
   vec3 ro,rd; float roll=.2*sin(uTime*.06);
   orbit(uv,4.7,uTime*.06,.12+.15*sin(uTime*.05),roll,1.5,ro,rd);
-  float R=1.08+.08*uBass+.13*uBeat-.2*uTension+.12*uDrop, tca=-dot(ro,rd), b=length(ro+rd*tca), x=max(0.,(b-R)/R), ts=1e3;
+  float R=1.10+.05*uBass+.05*uBeat-.2*uTension+.12*uDrop, tca=-dot(ro,rd), b=length(ro+rd*tca), x=max(0.,(b-R)/R), ts=1e3;
   vec3 col=sky(rd)*(.35+.65*smoothstep(.1,1.2,x));
   float a=atan(uv.y,uv.x); vec2 ca=vec2(cos(a),sin(a));
   float lick=noise(vec3(ca*5.,x*2.-uFlow*.9))-.5+.5*(noise(vec3(ca*13.,x*3.-uFlow*1.6))-.5);
@@ -374,10 +455,15 @@ vec3 scene(vec2 uv){
   float fl=noise(vec3(ca*3.2,x*1.3-uFlow*1.1)), fi=noise(vec3(ca*11.,x*1.1-uFlow*1.9+20.));
   float reach=5.4-3.7*s-3.*lick;
   float cor=exp(-x*reach)*smoothstep(2.1,.5,x)*(.2+2.6*s*s)*(.35+1.5*fl*fl+1.3*fi*fi);
-  float ray=pow(noise(vec3(ca*7.,uFlow*.35)),4.)*exp(-x*1.1)*(.3+1.2*uTreb+4.*uSnare);
+  float ray=pow(noise(vec3(ca*7.,uFlow*.35)),4.)*exp(-x*1.1)*(.3+1.0*uTreb);
+  float fan=0.; for(int i=0;i<4;i++){ float g=uSnap[i]; if(g>=1.) continue; float da=(fract((a-uSnapId[i]*TAU)/TAU+.5)-.5)*TAU; fan+=exp(-da*da*5.)*(1.-g)*(1.-g)*exp(-pow(max(0.,x-.3-g*3.2)*1.6,2.)); }
+  float blades=pow(noise(vec3(ca*15.,uTime*.2)),2.)*2.2; ray+=fan*blades*exp(-x*.55)*3.2;
   vec3 cc=mix(mix(vec3(1.,.92,.78),uA,.35),pal(.05+x*.38),smoothstep(0.,.7,x));
-  col+=cc*(cor*(.8+1.1*uGlow)+ray*.6+.05/(x*3.+.09)*(.5+.8*uLevel));
-  for(int i=0;i<4;i++){ float g=uShock[i]; col+=pal(.3+g*.5)*.8*exp(-pow((x+lick*.22-g*2.6)*(8.-5.*g),2.))*(1.-g)*(1.-g)*(.4+fl); }
+  col+=cc*(cor*(.9+.3*uGlow)+ray*.6+.05/(x*3.+.09)*(.5+.8*uLevel));
+  for(int i=0;i<4;i++){ float g=uShock[i]; col+=pal(.3+g*.5)*.30*exp(-pow((x+lick*.22-g*2.6)*(8.-5.*g),2.))*(1.-g)*(1.-g)*(.4+fl);
+    if(g>=1.) continue; float th=uShockId[i]*TAU, s=(fract((a-th)/TAU+.5)-.5)*TAU*(1.+x*.6), grow=1.-exp(-g*7.), H=(.40+.55*fract(uShockId[i]*5.))*grow+.02, W=(.15+.16*fract(uShockId[i]*9.)+.10*grow)*(1.+.25*x);          // the loop
+    vec2 e=vec2(s/W,(x+.03)/H); float l=length(e)+(noise(vec3(s*5.,x*4.,uTime*.9+th*9.))-.5)*.34, along=atan(e.y,e.x), strand=noise(vec3(l*11.,along*.55,th*7.)), band=smoothstep(.62,.95,l)*smoothstep(1.16,1.0,l)*pow(strand,2.2)*5.*(.45+.9*noise(vec3(along*3.-uTime*2.5,l*4.,th*3.)));
+    float up=1.-smoothstep(.55,1.,g); col+=mix(uB,vec3(1.,.86,.62),.40)*band*up*(1.0+1.3*exp(-g*9.))*smoothstep(-.02,.03,x); }
   if(b<R){
     ts=tca-sqrt(R*R-b*b); vec3 n=(ro+rd*ts)/R;
     float mu=max(0.,dot(n,-rd));
@@ -391,13 +477,16 @@ vec3 scene(vec2 uv){
     c=mix(c,vec3(1.,.8,.45)*1.2,smoothstep(.54,.82,f+.12*uBass));
     c*=.65+.7*g; c+=pal(band*.5)*(e*e*1.7+vein*(.15+1.6*e*e));
     c*=.45+.75*mu; c+=uA*pow(1.-mu,3.)*1.7;
-    col=c*(.5+.25*uBass+.95*uGlow);
+    float gr=noise(n*19.+vec3(uPick*40.,0.,0.)); c+=vec3(1.,.93,.8)*smoothstep(.70,.80,gr)*uHat*2.6*mu;
+    for(int i=0;i<4;i++){ float gg=uShock[i]; if(gg>=1.) continue; float th=uShockId[i]*TAU; vec2 at=vec2(cos(th),sin(th))*.90; c+=vec3(1.,.85,.6)*exp(-dot(uv*2.95/R-at*1.0,uv*2.95/R-at*1.0)*9.)*exp(-gg*5.)*1.6; }      // where it lifts off
+    col=c*(.66+.13*uBass+.14*uGlow);
   }
   float tm=ts;
   for(int i=0;i<3;i++){
     float k=float(i), an=uFlow*(.32-.07*k)+k*2.2, rr=1.95+.42*k;
     vec3 c=vec3(cos(an)*rr,sin(an*1.+k)*.28*(k-.6),sin(an)*rr);
-    col=moon(ro,rd,c,.085+.05*k*(2.4-k)+.05*hist(.15+.3*k,0.),mix(vec3(.9),k<.5?uC:k<1.5?uB:uA,.6),tm,col);
+    float mh=hist(.18+.3*k,0.); { vec3 nn=normalize(vec3(-.28*(k-.6),1.,0.)); float td=-dot(ro,nn)/dot(rd,nn); vec3 hp=ro+rd*td; float ra=length(hp.xz), back=fract((an-atan(hp.z,hp.x))/TAU+1.); if(td>0.&&td<ts) col+=(k<.5?uC:k<1.5?uB:uA)*exp(-pow((ra-rr)*34.,2.))*(.05+2.2*pow(hist(.18+.3*k,back*.9),2.)*exp(-back*2.2)); }
+    col=moon(ro,rd,c,.085+.05*k*(2.4-k)+.09*mh,mix(vec3(.9),k<.5?uC:k<1.5?uB:uA,.6),tm,col);
   }
   return col;
 }
@@ -463,8 +552,17 @@ vec3 scene(vec2 uv){
   vec2 lk=vec2(uLook.x+.15*sin(uTime*.06),uLook.y); rd.xz*=rot(lk.x); rd.yz*=rot(lk.y);
   vec3 sd=normalize(vec3(.10*sin(uTime*.05),.14+.05*cos(uTime*.043),1.)), sun=ro+sd*13., hot=mix(vec3(1.,.93,.82),uA,.15);
   float ang=acos(clamp(dot(rd,sd),-1.,1.)), T=1., t=3.2+.05*hash(gl_FragCoord.xy); vec3 col=vec3(0);
-  vec3 bolt[4]; for(int k=0;k<4;k++){ float a=float(k)*2.4+1.; bolt[k]=ro+vec3(cos(a)*2.4,sin(a)*2.6,7.+float(k)*1.3); }
+  vec3 bolt[4]; for(int k=0;k<4;k++){ float a=uShockId[k]*TAU, f=fract(uShockId[k]*7.); bolt[k]=ro+vec3(cos(a)*(1.3+1.7*f),sin(a)*(1.8+2.6*f),6.2+2.6*fract(uShockId[k]*13.)); }
+  vec3 strike[4]; for(int k=0;k<4;k++){ float id=uSnapId[k]; strike[k]=ro+vec3((id-.5)*5.6,(fract(id*5.)-.5)*5.,7.2+1.6*fract(id*11.)); }
+  float flash=0., clear1=99.;
+  for(int k=0;k<4;k++){                                     // the bolts themselves, thin and sharp
+    float g=uSnap[k]; if(g>=1.) continue; float id=uSnapId[k], tb=(strike[k].z-ro.z)/rd.z; vec2 q=(ro+rd*tb-strike[k]).xy*rot((fract(id*17.)-.5)*1.1); float L=5.6+2.2*fract(id*3.), y=q.y/L+.5; if(tb<0.||y<0.||y>1.) continue;
+    float sh=floor(g*8.)*3.7+id*40., zig=(abs(fract(y*1.7+id*9.)-.5)*2.-.5)*1.1+(abs(fract(y*4.9+id*31.)-.5)*2.-.5)*.42+(abs(fract(y*13.+sh)-.5)*2.-.5)*.15+(abs(fract(y*31.+sh*2.3)-.5)*2.-.5)*.05, env=smoothstep(0.,.1,y)*smoothstep(1.,.9,y), lw=max(.014,tb*1.7/min(uRes.x,uRes.y));
+    float d1=abs(q.x-zig*env), k2=max(0.,.62-y), k3=max(0.,.80-y), d2=abs(q.x-zig*env*.5-k2*1.5-(abs(fract(y*9.+sh)-.5)*2.-.5)*.28), d3=abs(q.x-zig*env*.6+k3*1.0-(abs(fract(y*12.+sh)-.5)*2.-.5)*.22);
+    flash+=(lw/(d1+lw)*exp(-d1*4.2)+step(y,.62)*.5*lw/(d2+lw)*exp(-d2*4.)*smoothstep(0.,.3,y)+step(y,.80)*.4*lw/(d3+lw)*exp(-d3*4.)*smoothstep(.15,.5,y))*(1.-g)*(1.-g)*4.6; clear1=min(clear1,tb);
+  }
   for(int i=0;i<34;i++){
+    if(t>clear1){ col+=T*mix(uC,vec3(1),.7)*flash; flash=0.; clear1=1e3; }
     vec3 p=ro+rd*t; vec2 a=texture(uNoise,(p*.3+4.)/16.).rg, w=p.xy-ro.xy-sd.xy*t; float st=.16+t*.024, n=mix(a.r,a.g,.6)-.38*exp(-dot(w,w)*.16)+.04;
     if(n<.45){ t+=st*1.4; if(t>13.) break; continue; }
     n+=(noise(p*1.9)-.5)*.12+(noise(p*4.6)-.5)*.055;
@@ -472,24 +570,26 @@ vec3 scene(vec2 uv){
     if(d>.01){
       vec3 to=sun-p; float r2=dot(to,to); vec3 ld=to/sqrt(r2);
       float lit=clamp(.30+(n-mix(a.r,soft((p+ld*.7)*.3+4.),.6))*6.5,0.,1.6);
-      vec3 c=pal((a.r-.5)*1.3+.02), e=c*.045+mix(c,hot,.35)*lit*lit*(.16+(9.+6.*uGlow)/(6.+r2))+c*.10*uSnare*lit;
-      for(int k=0;k<4;k++){ float g=uShock[k]; vec3 o=p-bolt[k]; e+=mix(uB,vec3(1),.5)*(1.-g)*(1.-g)*step(g,.999)*1.5/(1.+3.5*dot(o,o)); }
+      vec3 c=pal((a.r-.5)*1.3+.02), e=c*.045+mix(c,hot,.35)*lit*lit*(.16+(7.2+1.*uGlow)/(6.+r2));
+      for(int k=0;k<4;k++){ float g=uShock[k]; vec3 o=p-bolt[k]; e+=mix(uB,vec3(1.,.9,.95),.45)*(1.-g)*(1.-g)*step(g,.999)*(1.5/(1.+2.4*dot(o,o))+.9*exp(-pow((length(o)-g*3.4)*2.6,2.))); g=uSnap[k]; vec3 z=p-strike[k]; e+=mix(uC,vec3(1),.6)*(1.-g)*(1.-g)*step(g,.999)*1.0/(1.+1.3*z.x*z.x+.12*z.y*z.y); }
+      float note=hist(clamp((soft(p*.13+vec3(7.,1.,4.))-.5)*3.2+.45,0.,1.),0.); e+=c*note*note*(.12+.75*lit)*.95;           // each bank of cloud has a pitch
       float al=1.-exp(-d*st*7.);
       col+=T*al*e; T*=1.-al; if(T<.02) break;
     }
     t+=st; if(t>13.) break;
   }
+  col+=T*mix(uC,vec3(1),.7)*flash;
   if(T>.02){                                               // the gas behind
     vec3 q=rd*4.+vec3(0,0,uTime*.012); float w=soft(q*.7+3.), g=fbm(q*1.5+w*2.2), f=fbm(q*3.6-w*3.);
     float wave=hist(clamp(ang*.55,0.,1.),ang*.42), near=exp(-ang*2.4);
     vec3 gas=mix(mix(hot,uA,smoothstep(0.,.35,ang)),mix(uB,uC,smoothstep(.45,1.,ang+(w-.5)*1.2)),smoothstep(.2,.75,ang+(g-.5)*.8));
-    gas*=pow(g,1.6)*(.35+1.3*f)*(1.6+3.4*near*(1.+.6*uGlow)+2.6*wave*wave);
+    gas*=pow(g,1.6)*(.35+1.3*f)*(1.6+3.4*near*(1.+.15*uGlow)+1.5*pow(wave,3.));
     for(int k=0;k<4;k++){ float s=uShock[k]; gas+=mix(uA,vec3(1),.3)*exp(-pow((ang-s*1.5)*9.,2.))*(1.-s)*g*.7; }
     float s=starLayer(rd,26.,.3)*1.4+starLayer(rd.zxy,52.,.26);
     vec2 o=rd.xy-sd.xy; float spike=exp(-abs(o.x)*190.)*exp(-abs(o.y)*7.)+exp(-abs(o.y)*190.)*exp(-abs(o.x)*7.);
-    col+=T*(gas+vec3(1.,.96,.9)*s+hot*(exp(-ang*ang*4200.)*6.+spike*(.6+1.5*uGlow)));
+    col+=T*(gas+vec3(1.,.96,.9)*s+hot*(exp(-ang*ang*4200.)*6.+spike*(.6+.5*uGlow+1.2*uTune.y)));
   }
-  return col+hot*.011/(ang*ang*14.+.03)*(.4+.9*uGlow);
+  return col+hot*.011/(ang*ang*14.+.03)*(.5+.35*uGlow);
 }
 </script>
 
@@ -526,22 +626,23 @@ vec4 planet(vec2 q,float px,float x){
   const float R=.72; float r=length(q); vec3 L=normalize(vec3(-normalize(onOrbit(3.,max(x,0.)))*.77,.42)), col=vec3(0); float al=0.;
   float a=smoothstep(R+px,R-px,r);
   if(a>0.){
-    vec3 n=vec3(q,sqrt(max(0.,R*R-r*r)))/R, m=n; m.xz*=rot(turn(x)); vec3 mc0=m-CITY; float home=exp(-dot(mc0,mc0)*26.);
+    vec3 n=vec3(q,sqrt(max(0.,R*R-r*r)))/R, m=n; m.xz*=rot(turn(x)); vec3 mc0=m-CITY; float home=exp(-dot(mc0,mc0)*26.), surge=0., gone=length(mc0); for(int i=0;i<4;i++){ float g=uShock[i]; surge+=exp(-pow((gone-g*1.5)*7.,2.))*(1.-g); }
     float h=fbm(m*2.3+4.)+.10*noise(m*34.)-.05+.13*home, day=smoothstep(-.12,.45,dot(n,L)), land=smoothstep(.515,.535,h);
     float w=fbm(m*1.7+vec3(uTime*.02,0,9.)), cl=(1.-home)*smoothstep(.5,.74,fbm(m*vec3(3.4,5.4,3.4)+w*2.6+vec3(uTime*.03,0,0))+.05*noise(m*40.));
     vec3 sea=mix(vec3(.01,.07,.26),vec3(.02,.33,.48),smoothstep(.38,.52,h)), soil=mix(vec3(.13,.30,.09),vec3(.55,.38,.18),smoothstep(.55,.68,h));
     vec3 c=mix(sea,soil,land); vec3 H=normalize(L+vec3(0,0,1)); c+=(1.-land)*vec3(1.,.9,.7)*pow(max(0.,dot(n,H)),60.)*.9;
     c=mix(c,vec3(1.),cl*.88)*day*1.35;
     vec3 g=m*52., id=floor(g), hv=hash3(id); float hc=hv.x, lamp=smoothstep(.30,.0,length(fract(g)-.5-(hv.yzx-.5)*.55));   // cities dance to the pitch bands
-    c+=mix(vec3(1.,.72,.32),uA,.4)*lamp*step(.45,hc)*smoothstep(.05,.12,length(mc0))*smoothstep(.5,.62,noise(m*5.)+.22*land+.4*home)*land*(1.-day)*(1.-cl*.8)*(.5+6.*hist(fract(hc*7.),0.));
+    c+=mix(vec3(1.,.72,.32),uA,.4)*lamp*step(.45,hc)*smoothstep(.05,.12,length(mc0))*smoothstep(.5,.62,noise(m*5.)+.22*land+.4*home)*land*(1.-day)*(1.-cl*.8)*(.5+6.*hist(fract(hc*7.),0.)+9.*surge);
+    for(int i=0;i<4;i++){ float g=uSnap[i]; if(g>=1.) continue; float id=uSnapId[i]; vec3 sp=normalize(vec3(.35+.6*fract(id*5.),(fract(id*7.)-.5)*1.5,.55)), dd=n-sp; float r2=dot(dd,dd), fl=.5+.5*sin(g*46.+id*30.); c+=mix(uC,vec3(.85,.9,1.),.6)*(1.-day)*(1.-g)*fl*(exp(-r2*70.)*(.35+2.6*pow(noise(m*17.),3.))+exp(-r2*9.)*.10)*1.7; }      // thunderstorms on the night side
     vec2 tg=vec2(dot(mc0,vec3(.831,0.,-.557)),dot(mc0,vec3(.245,.898,.366)))/.085+.5, ti=floor(tg); vec3 th=hash3(vec3(ti,4.));      // each city light is a universe like ours
     float tr=(.10+.17*th.x*th.x)*(1.-smoothstep(1.,4.5,length(ti))), td=length(tg-ti-.5-(th.yz-.5)*.42), tp=px/.72/.085, tw=min(1.,tr*tr/(tp*tp+1e-6))*(1.-.75*smoothstep(.03,.16,tp)), ts=hist(th.y,0.);
     if(dot(ti,ti)>.5&&dot(ti,ti)<21.&&home>.03){ float tb=smoothstep(tr+tp,tr-tp,td)*tw; c=mix(c,(mix(uA,uC,th.z)*(.10+.95*pow(min(td/max(tr,1e-3),1.),5.))+pal(noise(vec3(tg*26.,th.x*9.))*1.4)*pow(noise(vec3(tg*17.,3.)),3.)*3.4)*(.55+2.*ts),tb)+mix(uA,uC,th.z)*exp(-max(td-tr,0.)*16.)*step(.02,tr)*tw*(.10+.5*ts); }
-    float rim=pow(1.-n.z,2.6); c+=mix(vec3(.25,.6,1.),uB,.35)*rim*(.12+day*(1.1+1.*uGlow));
+    float rim=pow(1.-n.z,2.6); c+=mix(vec3(.25,.6,1.),uB,.35)*rim*(.12+day*(1.1+.2*uGlow));
     float au=smoothstep(.70,.80,abs(n.y))*smoothstep(.97,.84,abs(n.y)); c+=uC*au*pow(noise(vec3(m.xz*9.,uFlow)),2.)*(.5+6.*uHat+2.*uTreb)*(1.-day*.8);
     col=c*a; al=a;
   }
-  float out1=max(0.,r-R); col+=(1.-a)*mix(vec3(.25,.6,1.),uB,.35)*exp(-out1*(17.-8.*uBeat))*(.18+.8*smoothstep(-.7,.8,dot(normalize(q+1e-5),L.xy)))*(.8+uGlow);
+  float out1=max(0.,r-R), limb=hist(mir(atan(q.y,q.x)+1.57),0.); limb*=limb*step(-.2,x); col+=(1.-a)*mix(vec3(.25,.6,1.),uB,.35)*exp(-out1*(16.-2.5*uBeat-10.*limb))*(.18+.8*smoothstep(-.7,.8,dot(normalize(q+1e-5),L.xy)))*(.95+.2*uGlow)+(1.-a)*pal(mir(atan(q.y,q.x)+1.57)*.8)*limb*exp(-out1*9.)*.9;          // the edge of the air shows the spectrum
   float mt=uTime*.11+2.; vec3 mc=vec3(cos(mt)*1.2,sin(mt)*.34,sin(mt)); vec2 d=q-mc.xy; float mr=.095, ma=smoothstep(mr+px,mr-px,length(d));
   if(ma>0.&&(mc.z>0.||r>R)){ vec3 n=vec3(d,sqrt(max(0.,mr*mr-dot(d,d))))/mr; float cr=fbm(n*4.+2.); vec3 c=vec3(.85,.83,.8)*(.35+1.*cr)*smoothstep(-.05,.6,dot(n,L)); col=mix(col,c,ma); al=max(al,ma); }
   return vec4(col,al);
@@ -566,7 +667,7 @@ vec4 solar(vec2 q,float px,float x){
   c*=smoothstep(1.5,.95,d); }
   float sun=.03*(1.+.55*uBeat); c+=vec3(1.,.93,.75)*smoothstep(sun+.004+px,sun-.004-px,d)*3.;
   float w=px*1.2, len=px*46.; c+=vec3(1.,.95,.86)*(max(0.,1.-abs(q.x)/len)*exp(-abs(q.y)/w)+max(0.,1.-abs(q.y)/len)*exp(-abs(q.x)/w))*(.5+.5*uGlow)+vec3(1.,.93,.8)*exp(-d*d/(px*px*9.))*1.2;
-  c+=mix(vec3(1.,.7,.3),uA,.4)*(.0014/(d*d+.0007)*(.45+1.1*uGlow)+exp(-d*7.)*(.12+.35*uBass)*smoothstep(.02,.25,length(q-onOrbit(3.,x))));
+  c+=mix(vec3(1.,.7,.3),uA,.4)*(.0014/(d*d+.0007)*(.5+.45*uGlow)+exp(-d*7.)*(.12+.35*uBass)*smoothstep(.02,.25,length(q-onOrbit(3.,x))));
   return vec4(c,0.);
 }
 vec3 starGrid(vec2 q,float n,float keep,float seed,float px){
@@ -574,7 +675,7 @@ vec3 starGrid(vec2 q,float n,float keep,float seed,float px){
   vec2 o=(fract(g)-.5-(h.yz-.5)*.6)/n; float d=length(o), s=hist(h.y,0.), w=clamp(.05/n,px*.9,px*2.8), al=min(.45/n,px*34.), thin=min(1.,.075/(n*px)); thin*=thin;
   float core=exp(-d*d/(w*w)), arm=max(0.,1.-abs(o.x)/al)*exp(-abs(o.y)/(w*.28))+max(0.,1.-abs(o.y)/al)*exp(-abs(o.x)/(w*.28));
   vec3 t=mix(vec3(1.,.97,.92),pal(h.z),.55); float edge=smoothstep(.5,.36,max(abs(fract(g.x)-.5),abs(fract(g.y)-.5)));
-  return t*thin*(core*(.5+2.8*s+1.2*uHat*step(.6,h.z))+arm*edge*step(h.x,keep*.3)*(.05+.9*s*s+.35*uGlow));
+  return t*thin*(core*(.5+2.8*s+4.*uHat*step(.82,fract(h.z*9.+uPick)))+arm*edge*step(h.x,keep*.3)*(.05+.9*s*s+.9*uGlow*step(.68,fract(h.y*13.+dot(uShockId,vec4(1))))));      // every kick picks other stars to flare
 }
 // d: from ours. Each cell holds one sibling, turned and sized its own way. kind 1 solar systems, 2 star clusters, 3 galaxies.
 vec3 many(int kind,vec2 d,float cell,float size,float px,float keep){
@@ -599,11 +700,13 @@ vec4 cluster(vec2 q,float px,float x){
   float r=length(q); if(r>2.1) return vec4(0); float far=smoothstep(.0,1.,x), w=fbm(vec3(q*1.3,uTime*.015)), n=fbm(vec3(q*2.2+w*1.9,3.+uTime*.02)), n2=fbm(vec3(q*3.4-w*2.2,8.)); r*=1.+(w-.5)*1.7+(n-.5)*.9*far; r=max(r,0.);
   float fall=exp(-r*r*1.5), haze=clearing(q-vec2(.16,-.1),.045,.27), s=hist(clamp(r*.9,0.,1.),r*.25);
   float calm=.12+.88*smoothstep(-.70,-.10,x);          // when the cloud fills the view its stars carry the beat, or the whole screen would flash
-  vec3 c=pal(n*1.2+.05)*pow(n,2.6)*fall*(.95+(1.6*s+.5*uGlow)*calm)*smoothstep(.3,.62,n2)*haze;
-  c+=uA*pow(max(0.,n2-.38),2.)*fall*4.*(.5+uBass*calm)*haze;
-  c+=(starGrid(q,5.,.42,1.,px)*1.3+starGrid(q+3.1,11.,.4,2.,px)+starGrid(q-7.7,25.,.36,3.,px)*.8+starGrid(q+1.7,56.,.3,4.,px)*.5)*smoothstep(1.5,.2,r)*(.35+fall)*clearing(q-vec2(.16,-.1),.012,.05);
+  vec3 c=pal(n*1.2+.05)*pow(n,2.6)*fall*(.95+2.0*s*calm)*smoothstep(.3,.62,n2)*haze; float front=0., inner=0.;          // a kick: a thin front that lights the stars it passes, and one pocket of gas lit from inside
+  for(int i=0;i<4;i++){ float g=uShock[i]; if(g>=1.) continue; float id=uShockId[i]; vec2 d=q-vec2(cos(id*TAU),sin(id*TAU))*(.25+.5*fract(id*7.)); front+=exp(-pow((r-g*1.4)*13.,2.))*(1.-g); inner+=exp(-dot(d,d)*13.)*(1.-g)*(1.-g); }
+  c+=mix(pal(n+.35),vec3(1.,.93,.85),.3)*pow(n,2.2)*smoothstep(.28,.6,n2)*inner*fall*haze*3.2*max(calm,.3);
+  c+=uA*pow(max(0.,n2-.38),2.)*fall*4.*(.5+.7*uBass*calm)*haze;
+  c+=(starGrid(q,5.,.42,1.,px)*1.3+starGrid(q+3.1,11.,.4,2.,px)+starGrid(q-7.7,25.,.36,3.,px)*.8+starGrid(q+1.7,56.,.3,4.,px)*.5)*smoothstep(1.5,.2,r)*(.35+fall)*(1.+2.6*front)*clearing(q-vec2(.16,-.1),.012,.05);
   if(r<1.4) c+=(many(1,q-vec2(.16,-.1),.135,.034,px,.95)+many(1,(q-vec2(.16,-.1))*rot(.6)+vec2(.069,.083),.171,.028,px,.6))*smoothstep(1.4,.5,r);
-  for(int i=0;i<4;i++){ float g=uShock[i]; c+=pal(.6+g*.4)*exp(-pow((r-g*1.3)*9.,2.))*(1.-g)*(.1+n*.9)*fall*calm; }
+  c+=pal(.75)*front*(.03+.35*n*n)*fall*calm;
   return vec4(c,0.);
 }
 vec4 galaxy(vec2 q,float px,float x){
@@ -612,31 +715,31 @@ vec4 galaxy(vec2 q,float px,float x){
   vec2 c2=vec2(cos(a+sp),sin(a+sp))*r; float cl=fbm(vec3(c2*6.5,tw*.3)), fine=noise(vec3(c2*34.,2.))*.6+noise(vec3(c2*70.,5.))*.4;
   float arm=pow(.5+.5*cos(ph+(cl-.5)*2.2),2.2), lane=pow(.5+.5*cos(ph+1.15+(cl-.5)*2.6),7.);
   vec2 mine=q-inArm(); float haze=clearing(mine,.045,.24), disc=exp(-r*2.7)*smoothstep(1.25,.75,r)*haze, bulge=exp(-dot(q,q)*70.)+.35*exp(-r*r*26.);
-  float s=hist(clamp(r*1.05,0.,1.),0.), wave=hist(.12,r*.55);
+  float s=hist(clamp(r*1.05,0.,1.),0.), wave=hist(.12,r*.55), ripple=0., born=0., reach=0.; for(int i=0;i<4;i++){ float g=uShock[i], da=(fract((a-uShockId[i]*TAU)/TAU+.5)-.5)*TAU; ripple+=exp(-pow((r-g*1.25)*9.,2.))*(1.-g); reach+=exp(-da*da*1.6)*exp(-pow((r-.12-g*1.1)*4.5,2.))*(1.-g); g=uSnap[i]; da=(fract((a-uSnapId[i]*TAU)/TAU+.5)-.5)*TAU; born+=exp(-da*da*5.)*exp(-pow((r-.25-.5*fract(uSnapId[i]*7.))*5.,2.))*(1.-g); }
   vec3 cool=mix(mix(uB,uC,smoothstep(.15,.8,r)),vec3(.75,.85,1.),.22), c=cool*disc*(.22+arm*(1.5+3.4*s+1.8*wave*wave))*(.35+1.3*cl);
-  c+=cool*disc*arm*pow(fine,3.)*5.*(.5+1.3*s+uHat);
-  c+=mix(uA,vec3(1.,.3,.45),.4)*disc*arm*smoothstep(.62,.8,noise(vec3(c2*15.,7.)))*(1.6+4.*uSnare);
+  c+=cool*disc*arm*pow(fine,3.)*5.*(.5+1.5*s+2.6*ripple+2.5*uHat*step(.72,fract(fine*37.+uPick)));
+  c+=mix(uA,vec3(1.,.3,.45),.4)*disc*arm*smoothstep(.62,.8,noise(vec3(c2*15.,7.)))*(1.6+7.*born);
   c*=1.-.72*lane*smoothstep(.05,.2,r)*smoothstep(1.,.5,r);
-  c+=vec3(1.,.82,.55)*bulge*(1.1+1.5*uGlow+.7*uBass);
-  for(int i=0;i<4;i++){ float g=uShock[i]; c+=cool*exp(-pow((r-g*1.2)*13.,2.))*(1.-g)*(.12+arm)*disc*3.; }
+  c+=vec3(1.,.82,.55)*bulge*(1.25+.10*uGlow+.35*uBass)+mix(uA,vec3(1.,.9,.75),.45)*disc*arm*(.3+cl)*reach*3.4;          // a kick runs out along one arm
+  for(int i=0;i<4;i++){ float g=uShock[i]; c+=cool*exp(-pow((r-g*1.2)*17.,2.))*(1.-g)*(.08+arm)*disc*1.8; }
   c+=starGrid(q,38.,.16,6.,px)*.35*smoothstep(1.3,.6,r)*clearing(mine,.012,.05);
   if(length(mine)<.62) c+=(many(2,mine,.150,.042,px,.9)+many(2,mine*rot(.7)+vec2(.075,.061),.178,.034,px,.7))*smoothstep(.62,.16,length(mine))*(1.-.6*smoothstep(.0015,.005,px));
   return vec4(c,0.);
 }
 vec4 cosmos(vec2 q,float px,float x){
-  float R=.96+.02*uBeat, r=length(q), haze, knot0; vec2 hq=q-vec2(.14,-.12); haze=clearing(hq,.045,.24); knot0=exp(-dot(hq,hq)*30.); vec3 c=vec3(0); float a=smoothstep(R+px+.01,R-px-.01,r);
+  float R=.96+.02*uBeat, r=length(q), haze, knot0; vec2 hq=q-vec2(.14,-.12); haze=clearing(hq,.045,.24); float far1=length(hq), tide=0., answer=0.; for(int i=0;i<4;i++){ float g=uShock[i]; tide+=exp(-pow((far1-g*1.9)*6.5,2.))*(1.-g)*smoothstep(0.,.04,g); g=uSnap[i]; float id=uSnapId[i]; vec2 at=vec2(cos(id*TAU),sin(id*TAU))*(.25+.5*fract(id*7.)); float dd=length(q-at); answer+=(1.-g)*(exp(-dd*dd*34.)*1.3+exp(-pow((dd-g*.5)*13.,2.))); } knot0=exp(-dot(hq,hq)*30.); vec3 c=vec3(0); float a=smoothstep(R+px+.01,R-px-.01,r);
   if(a>0.){
     float z=sqrt(max(0.,R*R-r*r));
     for(int j=0;j<4;j++){
       float k=float(j), dz=mix(-.8,.95,k/3.); vec3 p=vec3(q*(1.12-.1*k),z*dz); p.xz*=rot(uTime*.03); p*=6.4;
       vec2 f=vec2(noise(p+k*7.3+.4),noise(p.zxy+19.6+k*3.7))-.5; f+=(texture(uNoise,(p*3.1+2.)/16.).rg-.5)*.16; f*=1.-.8*knot0*step(abs(k-2.),.5); float d=dot(f,f), knot=noise(p*2.3+5.);
-      float th0=mix(.00055,.0032,smoothstep(.0008,.006,px)), fil=th0/(d+th0)*exp(-d*46.)*(.25+1.2*knot)+.05*exp(-d*34.), s=hist(.10+.22*k,length(p)*.045);
-      c+=pal(knot*.9+k*.13)*fil*(.3+2.3*s+.5*uGlow)*(.5+.22*k);
-      vec3 g=p*8.; vec3 h=hash3(floor(g)); c+=vec3(1.,.95,.9)*smoothstep(.15,.0,length(fract(g)-.5-(h-.5)*.6)/clamp(px*750.,.12,1.))*step(h.x,.5)*smoothstep(.03,.0,d)*(1.+3.5*hist(h.y,0.));
+      float th0=mix(.00055,.0032,smoothstep(.0008,.006,px)), fil=th0/(d+th0)*exp(-d*46.)*(.25+1.2*knot)+.05*exp(-d*34.), s=hist(clamp((noise(p*.52+k*2.)-.5)*2.7+.5,0.,1.),0.); s*=s;
+      c+=pal(knot*.9+k*.13)*fil*(.46+2.2*s+2.3*tide+3.4*answer)*(.5+.22*k);
+      vec3 g=p*8.; vec3 h=hash3(floor(g)); c+=vec3(1.,.95,.9)*smoothstep(.15,.0,length(fract(g)-.5-(h-.5)*.6)/clamp(px*750.,.12,1.))*step(h.x,.5)*smoothstep(.03,.0,d)*(1.+3.5*hist(h.y,0.)+7.*uHat*step(.80,fract(h.z*7.+uPick)));
     }
     c*=a*haze; if(length(hq)<.85) c+=(many(3,hq,.165,.046,px,.95)+many(3,hq*rot(.8)+vec2(.10,.07),.205,.040,px,.8))*smoothstep(.85,.3,length(hq))*a;
   }
-  float th=fbm(vec3(q*7.,uTime*.05)); c+=mix(uA,uC,th)*exp(-pow((r-R)*(r<R?9.:26.),2.))*(.3+.9*th+1.2*uGlow)*.75;
+  float th=fbm(vec3(q*7.,uTime*.05)); c+=mix(uA,uC,th)*exp(-pow((r-R)*(r<R?9.:26.),2.))*(.3+.9*th+.12*uGlow+.9*hist(mir(atan(q.y,q.x)),0.)*th)*.75;
   c+=uB*exp(-max(0.,r-R)*6.)*(1.-a)*.13;
   return vec4(c,a*.9*smoothstep(-.45,.0,x));
 }
@@ -656,6 +759,10 @@ vec3 scene(vec2 uv){
   vec2 here=ao*aim(xo)*eo-ai*(1.-aim(f))*ei, there=here-ao*eo;          // centres of the inner and the outer world. One unbroken path, however far we go
   float gal=in0==3?smoothstep(.1,.6,f):in0==4?1.-smoothstep(.0,.25,f):0.; vec3 col=vec3(0);
   vec4 o=world(out0,(uv-there)/eo,pix/eo,xo); if(o.a<.98) col=field(uv-here-ai*ei*(1.-smoothstep(0.,.85,f)),Z,gal,pix)*(in0==3?1.-smoothstep(.55,1.,f):in0==4?0.:in0==0?smoothstep(0.,.3,f):1.); col=col*(1.-o.a)+o.rgb;
+  if(in0!=4) for(int i=0;i<4;i++){           // supernovae: a flash with four spikes, then a shell
+    float g=uSnap[i]; if(g>=1.) continue; float id=uSnapId[i], an=id*TAU, rad=.34+.72*fract(id*7.); vec2 d=uv-here-vec2(cos(an),sin(an)*1.35)*rad*exp(-g*.5); float l=length(d), w=pix*1.3, fade=(1.-g)*(1.-g);
+    col+=mix(pal(fract(id*11.)),vec3(1),.55)*fade*(.0011/(l*l+.0004)*1.5+(exp(-abs(d.y)/w)*exp(-abs(d.x)*(16.+40.*g))+exp(-abs(d.x)/w)*exp(-abs(d.y)*(16.+40.*g)))*1.4+.55*exp(-pow((l-.02-g*.15)*(90.-45.*g),2.)));
+  }
   float si=scaleAt(in0,f); vec4 n=world(in0,(uv-here)/si,pix/si,f); col=col*(1.-n.a)+n.rgb;
   if(f<.9){                                                             // the world before that, still shrinking: a dot in the end
     float sg=scaleAt(was,f+1.); vec2 q=(uv-here-ai*ei)/sg; float reach=was==1?.24/sg:2.4;
@@ -672,6 +779,9 @@ vec2 web(vec3 p){ return vec2(noise(p*.17+3.31),noise(p.zxy*.17+9.67))-.5; }
 vec3 webEye(){ return vec3(sin(uFlow*.11)*2.,cos(uFlow*.083)*1.6,uFlow*1.5); }
 vec3 webTurn(){ return vec3(uLook.x+.2*sin(uTime*.05),uLook.y+.1*sin(uTime*.071),.2*sin(uTime*.043)+uFlow*.01); }
 float webFoc(){ return 1.15-.05*uBeat+.2*uTension-.1*uDrop; }
+float webPitch(vec3 p){ return clamp((noise(p*.23+vec3(5.,2.,8.))-.5)*2.7+.5,0.,1.); }        // which note plays this stretch of thread
+vec3 webKnot(float id,vec3 ro){ return ro+vec3((id-.5)*11.,(fract(id*7.)-.5)*13.,8.+6.*fract(id*13.)); }
+float webBurst(vec3 p,vec3 ro){ float e=0.; for(int j=0;j<4;j++){ float g=uSnap[j]; if(g>=1.) continue; float d=length(p-webKnot(uSnapId[j],ro)); e+=exp(-pow((d-g*7.5)*1.5,2.))*(1.-g)+1.6*exp(-d*d*1.4)*exp(-g*5.); } return e; }
 vec3 webTint(vec3 p){ return pal(noise(p*.07+2.)*1.9+.1); }
 </script>
 <script type="x-shader" id="s-web">
@@ -683,7 +793,7 @@ vec3 scene(vec2 uv){
     vec3 p=ro+rd*t; float st=.42+t*.055; vec2 f=web(p); float d=dot(f,f);
     if(d<.05){
       float g0=exp(-d*95.), front=0.; for(int j=0;j<4;j++){ float g=uShock[j]; front+=exp(-pow((t-g*24.)*.4,2.))*(1.-g); }
-      col+=webTint(p)*g0*g0*(.10+.55*hist(fract(p.z*.02),t*.034)+.42*front+.12*uGlow)*st*exp(-t*.09)*smoothstep(2.5,7.5,t);
+      col+=webTint(p)*g0*g0*(.09+.95*pow(hist(webPitch(p),t*.022),2.)+.26*front+.55*webBurst(p,ro))*smoothstep(3.,11.,t)*st*exp(-t*.09)*smoothstep(2.5,7.5,t);
     }
     t+=st;
   }
@@ -715,11 +825,11 @@ void main(){
   gl_Position=vec4(9.,9.,9.,1.); gl_PointSize=1.; vC=vec3(0); vS=0.; vG=vec4(0,1,0,1);
   if(p.z-ro.z>34.) return;
   vec3 q=p-ro, k=webTurn(); q.xz*=rot(-k.x); q.yz*=rot(-k.y); q.xy*=rot(-k.z); float z=q.z; if(z<.35) return;
-  float s=hist(b,z*.02), front=0.; for(int m=0;m<4;m++){ float g=uShock[m]; front+=exp(-pow((z-g*24.)*.5,2.))*(1.-g); }
+  float s=hist(mix(b,webPitch(p),.8),z*.018), front=0., flare=uHat*step(.86,fract(b*31.+uPick)), hit=webBurst(p,ro); for(int m=0;m<4;m++){ float g=uShock[m]; front+=exp(-pow((z-g*24.)*.5,2.))*(1.-g); }
   vec2 m=uAspect>1.?vec2(1./uAspect,1.):vec2(1.,uAspect); gl_Position=vec4((q.xy/z*webFoc()-vec2(uOff,0))*m,0.,1.);
-  float big=.03+.42*pow(j.x,11.), px=uPx*big*(1.+.35*s)*1.7/z, small=min(1.,px/2.2);
+  float big=.03+.42*pow(j.x,11.), px=uPx*big*(1.+.5*s*s+(1.1*flare+.7*hit)*smoothstep(2.,8.,z))*1.7/z, small=min(1.,px/2.2);
   gl_PointSize=clamp(px,2.2,uPx*.2);
-  vS=small*smoothstep(.35,2.,z)*exp(-z*.045)*(.42+1.1*s+.9*front+.6*uHat*step(.7,b))*(aPos.w<.012?1.:.18);
+  vS=small*smoothstep(.35,2.,z)*exp(-z*.045)*(.34+1.9*s*s+.8*front+(2.6*flare+1.5*hit)*smoothstep(2.,8.,z))*(aPos.w<.012?1.:.18);
   vC=mix(vec3(1.,.93,.84),webTint(p),.68); vG=vec4(j.y*TAU,.28+.7*j.z,step(.4,b),gl_PointSize);
 }
 </script>
@@ -760,8 +870,23 @@ void main(){
   c+=(g(p+uD*1.385)+g(p-uD*1.385))*.316+(g(p+uD*3.231)+g(p-uD*3.231))*.0703; o=vec4(c,1.);
 }
 </script>
+<script type="x-shader" id="guard-f">
+// Keeps flicker within safe limits. Each cell of a tiny map counts how often its part of the picture turns from brighter to
+// darker and back. Only when a large part does so more than about three times a second are the peaks there held down.
+uniform sampler2D uT,uG1,uAvg,uWas; uniform float uDt,uGlow; out vec4 o;          // r: last turning point, g: direction, b: recent turns, a: how much to hold back
+void main(){
+  vec2 cell=gl_FragCoord.xy/GUARD; vec3 c=vec3(0); for(int i=0;i<16;i++) c+=texture(uT,cell+(vec2(i%4,i/4)-1.5)/4./GUARD).rgb; c=c/16.+texture(uG1,cell).rgb*.4;
+  c*=1.75/(1.+4.4*dot(texture(uAvg,vec2(.5)).rgb,vec3(.333)))*(.93+.10*uGlow); c=1.-exp(-c*1.25); c=mix(c,c*c*(3.-2.*c),.45);
+  float L=pow(dot(c,vec3(.25,.65,.1)),2.1); vec4 w=texture(uWas,cell); float d=L-w.r, dir=abs(d)>.08&&min(L,w.r)<.8?sign(d):0.;
+  w.b*=exp(-uDt/.55); if(dir!=0.&&dir!=w.g) w.b+=1.;
+  if(dir!=0.) w.g=dir; if(d*w.g>0.||w.g==0.) w.r=L;
+  float near=0.; for(int i=0;i<9;i++) near+=texture(uWas,cell+(vec2(i%3,i/3)-1.)*1.3/GUARD).a/9.;
+  float area=0.; for(int i=0;i<64;i++) area+=smoothstep(2.4,3.2,texture(uWas,(vec2(i%8,i/8)+.5)/8.).b)/64.;          // a small flickering patch is fine, a large one is not
+  float want=smoothstep(2.0,3.2,w.b)*smoothstep(.16,.32,area); w.a=mix(near,want,1.-exp(-uDt/(want>near?.10:.7))); o=w;
+}
+</script>
 <script type="x-shader" id="post-f">
-uniform sampler2D uT,uG1,uG2; uniform vec2 uRes; uniform float uTime,uBeat,uGlow,uSnare,uDrop,uRush,uTension,uTwist,uWarp,uKal,uCalm,uOff; uniform sampler2D uAvg; uniform vec4 uShock; out vec4 o;
+uniform sampler2D uT,uG1,uG2; uniform vec2 uRes; uniform float uTime,uBeat,uGlow,uSnare,uDrop,uRush,uTension,uTwist,uWarp,uKal,uCalm,uOff; uniform sampler2D uAvg,uGuard; uniform vec4 uShock; out vec4 o;
 #ifdef GLASS
 // Up to 16 drops, each a rounded box, run together where they nearly touch.
 const int MAX=16; uniform vec4 uBox[MAX]; uniform vec4 uTint[MAX]; uniform float uRad[MAX];
@@ -813,7 +938,7 @@ void main(){
 #endif
   c+=glow(p);
   // Auto exposure from the average of the bloom, then a tone curve that keeps bright colours colourful.
-  float avg=dot(texture(uAvg,vec2(.5)).rgb,vec3(.333)); c*=1.75/(1.+4.4*avg)*(.86+.42*uGlow+.55*uDrop+.18*uRush);
+  float avg=dot(texture(uAvg,vec2(.5)).rgb,vec3(.333)); c*=1.75/(1.+4.4*avg)*(.93+.10*uGlow+.55*uDrop+.18*uRush);
   c=mix(c,vec3(dot(c,vec3(.3,.6,.1))),.7*uTension)*(1.-.35*uTension); c+=uDrop*uDrop*uDrop*vec3(.22,.2,.18);
   float pk=max(c.r,max(c.g,c.b))+1e-4; vec3 hue=c/pk*(1.-exp(-pk*1.25)); c=mix(1.-exp(-c*1.25),hue,.62);
   c=mix(c,c*c*(3.-2.*c),.45);
@@ -830,6 +955,7 @@ void main(){
   vec3 tone=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.25+.6*neb); c+=line*rim*(.60+1.3*tone)*(1.-.4*tint.a)*1.1+edge*edge*edge*(.035+.13*pow(max(lit,0.),2.)+.10*pow(max(-lit,0.),2.))*(.6+1.2*tone)*(1.-.85*tint.a);
   o=vec4(clamp(c,0.,1.)*inside*uAlpha,mix(shade,1.,inside)*uAlpha);
 #else
+  c/=1.+1.7*texture(uGuard,p).a*dot(c,vec3(.25,.65,.1));                              // see guard-f
   o=vec4(c+(h(gl_FragCoord.xy+fract(uTime))-.5)*.010,1.);
 #endif
 }
@@ -941,15 +1067,16 @@ class Engine {
     H.push({ t, p, all: 10 ** (loud / 10), h: 10 ** (high / 10) }); while (t - H[0].t > 2.6) H.shift();
     let b = 0, a = 0, c = 0, n = 0, top = 0; const crest = (k, from) => { const s = H.filter(h => t - h.t > from).map(h => h[k]).sort((x, y) => x - y); return dB(s[s.length * .9 | 0] || 0); }; for (const h of H) if (t - h.t > .16) { b += h.p; a += h.all; c += h.h; n++; } else top = Math.max(top, h.h);
     const before = dB(b / (n || 1)), allBefore = dB(a / (n || 1)), now = dB(L.fast), slow = dB(L.slow);
-    if (this.hold > 0) { L.ref = slow; L.quiet = 0; }
+    L.worn = Math.max(0, (L.worn || 0) - dt / 40); if (this.hold > 0) { L.ref = slow; L.quiet = 0; }
     if (this.age < 1.5 && !silent) L.ref = Math.max(L.ref || -140, slow);
     const missing = !silent && slow < L.ref - 7, recentKick = t - this.on.kick.last < .16;
 
-    if (this.age > 3 && !this.hold && n > 40 && recentKick && t - this.lastDrop > 7 && now > before + 7.5 && loud > allBefore + 1) {
-      const returning = L.groove && L.quiet > 2 && now > L.ref - 1.5, arriving = now > L.ref + 8 && loud > allBefore + 4 && now > loud - 5 && (now - L.ref - 8) / 12 + (dB(top) - dB(c / n)) / 4 > 1;
-      if ((returning || arriving) && now > crest('p', .16) + 4 && loud > crest('all', .16) + 1) {   // louder than the loudest recent moments, not just the average
+    if (this.age > 3 && !this.hold && n > 40 && recentKick && t - this.lastDrop > (now > before + 25 ? 7 : 7 + 3 * L.worn) && now > before + 7.5 && loud > allBefore + 1) {
+      const returning = L.groove && L.quiet > 2 && now > L.ref - 1.5 && now > loud - 15, arriving = now > L.ref + 8 && loud > allBefore + 4 && now > loud - 5 && (now - L.ref - 8) / 12 + (dB(top) - dB(c / n)) / 4 > 1;
+      if ((returning || arriving) && now > crest('p', .16) + 4 && loud > crest('all', .16) + (now > before + 25 ? 1 : 4)) {   // louder than the loudest recent moments, not just the average
         out.events.push({ type: 'drop', t: this.on.kick.last - .012, power: Math.min(1, .5 + .3 * Math.min(1, L.quiet / 7) + .4 * this.tension) });
-        this.lastDrop = t; this.tension = 0; L.quiet = 0; L.ref = Math.max(L.ref, now - 4);
+        this.lastDrop = t; this.tension = 0; L.quiet = 0; L.worn++;   // a phrase that keeps stopping and starting is not a drop every time
+        L.ref = Math.max(L.ref, now - 4);
       }
     }
     // Only a groove that really held can "drop out"; single bass notes in a ballad never earn one.
@@ -1298,7 +1425,7 @@ function synth(ctx, out){
 /* =============================== GRAPHICS =============================== */
 const SCENES = [
   { id: 's-hole', name: 'Singularity',   dust: 900,  pal: 0 },
-  { id: 's-worm', name: 'Wormhole',      dust: 0,    pal: 1 },
+  { id: 's-worm', name: 'Wormhole',      dust: 500, soft: true,    pal: 1 },
   { id: 's-zoom', name: 'Edge of Everything', dust: 350, pal: 2, back: true },
   { id: 's-ring', name: 'Vinyl Saturn',  dust: 700,  pal: 2 },
   { id: 's-star', name: 'Heart of a Star', dust: 900, pal: 3 },
@@ -1342,14 +1469,16 @@ const vertexCommon = src('common').replace('out vec4 outColor;', '');
 /* Starts whatever a scene needs. */
 function prepare(s){
   if (s.prog || s.begun) return;
-  s.begun = [begun(FULL, HEAD + src('common') + (s.with ? src(s.with) : '') + src(s.id) + '\nvoid main(){ vec3 c=scene((gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y)+vec2(uOff,0)); outColor=vec4(clamp(c,0.,30.),1.); }')];
+  const full = flags => HEAD + flags + src('common') + (s.with ? src(s.with) : '') + src(s.id) + '\nvoid main(){ vec3 c=scene((gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y)+vec2(uOff,0)); outColor=' + (flags ? 'clamp(soft4,0.,30.)' : 'vec4(clamp(c,0.,30.),1.)') + '; }';
+  s.begun = [begun(FULL, full(''))]; if (s.soft) s.begun.push(begun(FULL, full('#define SOFT\n')));       // soft: a part of the scene that is drawn beforehand, at half size
   if (s.with) s.begun.push(begun(HEAD + vertexCommon + src(s.with) + src(s.with + '-v'), HEAD + src(s.with + '-f')));
 }
 const ready = s => !!s.prog || !!s.begun && s.begun.every(done);
-function sceneProgram(s){ if (!s.prog) { prepare(s); const [a, b] = s.begun.map(finish); s.prog = a; s.pointProg = b; s.begun = null; if (s.with) placeGalaxies(s); prime(s); } return s.prog; }
+function sceneProgram(s){ if (!s.prog) { prepare(s); const [a, b] = s.begun.map(finish); s.prog = a; s[s.soft ? 'softProg' : 'pointProg'] = b; s.begun = null; if (s.with) placeGalaxies(s); prime(s); } return s.prog; }
 /* A driver often finishes compiling on first use. Make that first use invisible. */
 function prime(s){
-  size(tiny, 4, 4); gl.bindFramebuffer(gl.FRAMEBUFFER, tiny.fbo); gl.viewport(0, 0, 4, 4); gl.disable(gl.BLEND);
+  size(cloud, cloud.w || 2, cloud.h || 2); size(tiny, 4, 4); gl.bindFramebuffer(gl.FRAMEBUFFER, tiny.fbo); gl.viewport(0, 0, 4, 4); gl.disable(gl.BLEND);
+  if (s.softProg) { common(s.softProg, 4, 4); gl.drawArrays(gl.TRIANGLES, 0, 3); }
   common(s.prog, 4, 4); gl.drawArrays(gl.TRIANGLES, 0, 3); if (s.pointProg) points(s, s.pointProg, s.points, 4, 4);
 }
 const galaxies = gl.createVertexArray();
@@ -1374,6 +1503,7 @@ const dustP = program(HEAD + vertexCommon + src('dust-v'), HEAD + src('dust-f'))
 const blurP = program(FULL, HEAD + 'uniform vec2 uP;' + src('blur-f'));
 const eyeP = program(FULL, HEAD + 'uniform sampler2D uT; out vec4 o; void main(){ o=vec4(textureLod(uT,vec2(.5),12.).rgb,.04); }');
 const postP = program(FULL, HEAD + src('post-f')), glassP = program(FULL, HEAD + '#define GLASS\n' + src('post-f')), gasP = program(FULL, HEAD + src('nebula-f'));
+const GUARD = 48, guardP = program(FULL, HEAD + '#define GUARD 48.\n' + src('guard-f'));
 const plain = gl.createVertexArray(); gl.bindVertexArray(plain);
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
@@ -1400,20 +1530,37 @@ function size(t, w, h){
   params(gl.TEXTURE_2D, gl.LINEAR, gl.CLAMP_TO_EDGE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
 }
-const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target(), eye = target(), tiny = target(), f1 = target(), f1b = target(), gas = target();
+const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target(), eye = target(), tiny = target(), f1 = target(), f1b = target(), gas = target(), guard = [target(), target()], cloud = target();
 const bind = (unit, tex, kind = gl.TEXTURE_2D) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, tex); };
 
 const view = {
   scene: 0, want: 0, warp: 0, warpDir: 0, paletteShift: +(store.get('palette') ?? 0),
   colors: PALETTES[0].map(c => [...c]), auto: true, sceneAge: 0, kal: 0, kalOn: false,
   calm: store.get('calm') === '1' || (store.get('calm') === null && matchMedia('(prefers-reduced-motion:reduce)').matches),
-  look: [0, 0], vel: [0, 0], idle: 9, time: 20, flow: 5, shocks: [1, 1, 1, 1], shockI: 0,
+  look: [0, 0], vel: [0, 0], idle: 9, time: 20, flow: 5, shocks: [1, 1, 1, 1], shockI: 0, snaps: [1, 1, 1, 1], snapI: 0, shockIds: [.1, .4, .6, .9], snapIds: [.2, .5, .7, .95], pick: 0, tune: [.5, 0, .5], sway: 0, phase: 0, lastSnap: 9,
   row: 0, rowT: 0, spin: 1, twist: 0, speed: .3, punch: 0, lastShock: 9, dropPal: 0, pixels: 500000, avg: 16
 };
 try { if (sessionStorage.getItem('sv-gentle')) view.pixels = 60000; } catch {}   // the graphics chip gave up last time
 try { const q = JSON.parse(store.get('quality-2') || '{}'); for (const s of SCENES) if (q[s.id]?.length === 2 && q[s.id][0] >= 50000) s.budget = q[s.id]; if (SCENES[0].budget && view.pixels > 60000) view.pixels = SCENES[0].budget[0]; } catch {}
 const rowBuf = new Uint8Array(BANDS);
-function shock(){ view.lastShock = 0; view.shocks[view.shockI] = 0; view.shockI = (view.shockI + 1) % 4; }
+/* Every hit gets a place of its own. Steps of the golden ratio never land near the last one. */
+let places = Math.random(); const place = () => places = (places + .618034) % 1;
+function shock(){ view.lastShock = 0; view.shocks[view.shockI] = 0; view.shockIds[view.shockI] = place(); view.shockI = (view.shockI + 1) % 4; }
+function snap(){ view.lastSnap = 0; view.snaps[view.snapI] = 0; view.snapIds[view.snapI] = place(); view.snapI = (view.snapI + 1) % 4; }
+/* The melody: the pitch that stands out most between the bass and the cymbals. */
+function follow(dt){
+  const v = view, S = audio.spec, t = v.tune; let top = 0, at = 0, sum = 0;
+  for (let i = 16; i < 50; i++) { const x = S[i] * S[i]; sum += x; if (x > top) { top = x; at = i; } }
+  const clearness = clamp((top * 34 / (sum + .02) - 1.6) / 4, 0, 1) * clamp(S[at] * 2, 0, 1), k = 1 - Math.exp(-dt / .16);
+  if (clearness > .12) t[0] += ((at - 16) / 33 - t[0]) * k * Math.min(1, clearness * 2);
+  t[1] += (clearness - t[1]) * k; t[2] += (audio.level - t[2]) * (1 - Math.exp(-dt / 1.6));
+}
+/* A pendulum with the length of two beats. Kicks nudge it into step, so it never jumps. */
+function swing(dt){
+  const v = view, T = audio.stage?.engine?.tempo, sure = T && T.sure > .5 && T.period; v.phase += dt / (sure ? T.period : .6);
+  if (sure && audio.hits.kick) { const off = v.phase - Math.round(v.phase); v.phase -= off * .2; }
+  v.hold = (v.hold || 0) + ((sure ? Math.min(1, audio.level * 2) : 0) - (v.hold || 0)) * (1 - Math.exp(-dt / 1.5)); v.sway = Math.sin(v.phase * Math.PI) * v.hold;
+}
 
 /* Each scene starts its journey from the beginning and keeps the resolution it proved it can run at. */
 function arrive(){
@@ -1457,7 +1604,7 @@ const travelling = () => SCENES[view.scene].id === 's-zoom' && view.sceneAge < 1
 const sideways = matchMedia('(orientation:landscape) and (max-height:560px)');
 function step(dt){
   const v = view, a = audio; a.update(dt);
-  v.time += dt; v.sceneAge += dt; v.idle += dt;
+  v.time += dt; v.sceneAge += dt; v.idle += dt; v.undrawn = (v.undrawn || 0) + dt;
   // On its side, the phone shows panels on the right. The scene glides over so its heart stays in the open part.
   const open = sideways.matches && (!start.classList.contains('gone') ? start.querySelector('.go') : !bar.classList.contains('off') ? bar : null);
   v.off = (v.off || 0) + ((open ? open.offsetWidth / innerHeight : 0) - (v.off || 0)) * (1 - Math.exp(-dt * 7)); if (Math.abs(v.off) < .0005) v.off = 0;
@@ -1468,9 +1615,10 @@ function step(dt){
   v.flow += dt * v.speed; v.punch += (a.kick - v.punch) * (1 - Math.exp(-dt / (a.kick > v.punch ? .012 : .03)));
   v.lastShock += dt;
   if (a.hits.kick > .5 && v.lastShock > (v.calm ? .8 : .26)) shock();
+  v.lastSnap += dt; if (a.hits.snare > .3 && v.lastSnap > (v.calm ? .6 : .11)) snap(); if (a.hits.hat) v.pick = Math.random(); follow(dt); swing(dt);
   if (a.hits.snare) { v.spin = -v.spin; } v.twist = v.spin * a.snare * g;
   if (a.hits.drop) onDrop();
-  for (let i = 0; i < 4; i++) v.shocks[i] = Math.min(1, v.shocks[i] + dt * .95);
+  for (let i = 0; i < 4; i++) { v.shocks[i] = Math.min(1, v.shocks[i] + dt * .95); v.snaps[i] = Math.min(1, v.snaps[i] + dt * 1.6); }
 
   // Spectrum history: one row every 1/60 s whatever the display's refresh rate.
   v.rowT += dt * 60;
@@ -1498,6 +1646,7 @@ function step(dt){
 function music(u){
   const a = audio, g = view.calm ? .3 : 1;
   gl.uniform1f(u.uBeat, view.punch * g); gl.uniform1f(u.uGlow, a.glow * g); gl.uniform1f(u.uSnare, a.snare * g); gl.uniform1f(u.uHat, a.hat);
+  gl.uniform4fv(u.uSnap, view.snaps); gl.uniform4fv(u.uShockId, view.shockIds); gl.uniform4fv(u.uSnapId, view.snapIds); gl.uniform3fv(u.uTune, view.tune); gl.uniform1f(u.uSway, view.sway * g); gl.uniform1f(u.uPick, view.pick);
   gl.uniform1f(u.uOff, view.off || 0); gl.uniform1f(u.uDrop, a.drop * g); gl.uniform1f(u.uRush, a.rush); gl.uniform1f(u.uTension, a.tension);
 }
 function common(P, w, h){
@@ -1509,7 +1658,7 @@ function common(P, w, h){
   gl.uniform1f(u.uHead, (v.row - .5 + v.rowT) / HISTORY);
   gl.uniform3fv(u.uA, v.colors[0]); gl.uniform3fv(u.uB, v.colors[1]); gl.uniform3fv(u.uC, v.colors[2]);
   gl.uniform4fv(u.uShock, v.shocks);
-  gl.uniform1i(u.uHist, 0); gl.uniform1i(u.uNoise, 1);
+  gl.uniform1i(u.uHist, 0); gl.uniform1i(u.uNoise, 1); if (u.uCloud) { gl.uniform1i(u.uCloud, 5); bind(5, cloud.tex); }
   bind(0, histTex); bind(1, noiseTex, gl.TEXTURE_3D);
 }
 function blur(from, to, dx, dy, cut){
@@ -1527,8 +1676,9 @@ function draw(){
   const q = n => [Math.max(2, Math.round(w / n)), Math.max(2, Math.round(h / n))];
   size(g1, ...q(3)); size(g1b, ...q(3)); size(g2, ...q(9)); size(g2b, ...q(9)); size(eye, 1, 1);
 
-  gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, main.fbo); gl.viewport(0, 0, w, h);
-  const s = SCENES[v.scene]; common(sceneProgram(s), w, h); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.BLEND); const s = SCENES[v.scene];
+  if (s.softProg) { size(cloud, w + 1 >> 1, h + 1 >> 1); gl.bindFramebuffer(gl.FRAMEBUFFER, cloud.fbo); gl.viewport(0, 0, cloud.w, cloud.h); common(s.softProg, cloud.w, cloud.h); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, main.fbo); gl.viewport(0, 0, w, h); common(sceneProgram(s), w, h); gl.drawArrays(gl.TRIANGLES, 0, 3);
   const crisp = [[s.dust && dustP, s.dust], [s.points && s.pointProg, s.points]].filter(x => x[0]), folded = v.kal > .01;
   if (folded) for (const [P, n] of crisp) points(s, P, n, w, h);          // the kaleidoscope folds the stars too
   blur(main, g1b, 1, 0, .75); blur(g1b, g1, 0, 1, 0);
@@ -1538,7 +1688,14 @@ function draw(){
   // The eye adapts over a second or so. Instant exposure would cancel out every flash of light.
   gl.bindFramebuffer(gl.FRAMEBUFFER, eye.fbo); gl.viewport(0, 0, 1, 1); gl.useProgram(eyeP.p); gl.uniform1i(eyeP.u.uT, 0);
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(postP.p);
+  size(guard[0], GUARD, GUARD); size(guard[1], GUARD, GUARD);
+  if (HDR) {
+    guard.reverse(); const u = guardP.u; gl.bindFramebuffer(gl.FRAMEBUFFER, guard[0].fbo); gl.viewport(0, 0, GUARD, GUARD); gl.useProgram(guardP.p);
+    bind(0, main.tex); bind(1, g1.tex); bind(2, eye.tex); bind(3, guard[1].tex); gl.uniform1i(u.uT, 0); gl.uniform1i(u.uG1, 1); gl.uniform1i(u.uAvg, 2); gl.uniform1i(u.uWas, 3);
+    gl.uniform1f(u.uDt, Math.min(.2, v.undrawn)); gl.uniform1f(u.uGlow, audio.glow); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  v.undrawn = 0;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(postP.p); bind(7, guard[0].tex); gl.uniform1i(postP.u.uGuard, 7);
   lens(postP.u, W, H); gl.drawArrays(gl.TRIANGLES, 0, 3);
   if (!folded && v.warp < .3) for (const [P, n] of crisp) points(s, P, n, W, H);
   panes(W, H, dpr, () => { if (!folded && v.warp < .3) for (const [P, n] of crisp) { gl.bindFramebuffer(gl.FRAMEBUFFER, main.fbo); gl.viewport(0, 0, w, h); points(s, P, n, w, h); } });

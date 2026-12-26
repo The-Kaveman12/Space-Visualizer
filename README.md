@@ -40,12 +40,14 @@ The lettering is [Oxanium](https://github.com/sevmeyer/oxanium), under the SIL O
 
 ## Staying in sync
 
-Every part of the music has its own reaction: kicks punch the camera in and send out a shockwave, snares twist the view, and hi-hats make the stars sparkle. Build-ups drain the colour and close in. A drop blows it open into a new scene.
+Every part of the music has its own reaction and its own place on screen. In the Wormhole, for example, bass runs up the middle of a road of light and treble along its edges, kicks race ahead as a wave, snares strike as lightning and the melody is a guiding light. In most scenes each kick or snare lands somewhere new. Build-ups drain the colour and close in. A drop blows it open into a new scene or new colours.
+
+If a large part of the picture would flicker more than about three times a second, the peaks there are held down. This lowers the risk for people sensitive to flashing light but can't rule it out; **Calm** softens everything further.
 
 - **Bluetooth:** wireless headphones play sound late, often by 100 to 300 ms. The first time you connect a new pair, the app offers to set it up before you play anything: it plays slow clicks, you tap along, and it flashes with them so you can check the match. It takes about 15 seconds and is remembered for that device. To do it again, choose **Sync**, then **Set up with clicks instead**. For a quick touch-up during a song, tap along with the beat in **Sync** or drag the Timing slider.
 - **Phone speaker and wired:** steady beats are predicted from the tempo, to cancel the time a frame takes to reach the screen.
 
-`node tests/sync.mjs` scores this against original test songs with known beats and drops. `node tests/hard.mjs` covers awkward cases such as pauses, volume changes and human drumming, `node tests/clicks.mjs` checks the headphone setup against known delays, and `node tests/soak.mjs` plays an hour of music and feeds in broken input. `tests/real/` scores it on 34 freely licensed recordings, from punk to orchestral; the songs themselves are not included. The build runs it and won't publish if timing gets worse.
+`node tests/sync.mjs` scores this against original test songs with known beats and drops. `node tests/hard.mjs` covers awkward cases such as pauses, volume changes and human drumming, `node tests/clicks.mjs` checks the headphone setup against known delays, and `node tests/soak.mjs` plays an hour of music and feeds in broken input. `tests/real/` scores it on 68 freely licensed recordings, from punk and dubstep to waltz, samba, banjo and military drums; the songs themselves are not included. The build runs it and won't publish if timing gets worse.
 
 **Something off?** Tap the screen and choose **Check my phone**. It runs every scene for a few seconds and shows the frame rate, picture detail, sound level, audio delay and detected beats on one screen, ready for a screenshot.
 

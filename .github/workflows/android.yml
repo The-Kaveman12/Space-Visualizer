@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { v: [new1k, new2k, new3k, new4k, new5, new6, old1k, old2k, old3k, old4] }
+      matrix: { v: [all1, all2, noguard1, noguard2, worm1, hole, zoom, star, web, neb, old1, old2] }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }

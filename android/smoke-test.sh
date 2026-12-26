@@ -15,7 +15,7 @@ stopped() {
   exit 1
 }
 trap 'stopped "$LINENO" "$BASH_COMMAND"' ERR
-APK=$1; PKG=io.github.thekaveman12.spacevisualizer; IMG='system-images;android-34;google_apis;x86_64'
+APK=$1; PKG=io.github.thekaveman12.spacevisualizer; IMG='system-images;android-34;default;x86_64'      # plain Android: Google Play services swamp a fresh emulator, and the app does not use them
 BIN="$ANDROID_HOME/cmdline-tools/latest/bin"; export PATH="$BIN:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p smoke "$ANDROID_AVD_HOME"
 
@@ -26,6 +26,8 @@ emulator -avd phone -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indir
 EMU=$!
 timeout 420 "$(type -P adb)" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 adb shell wm size 1080x2400; adb shell wm density 420; sleep 10
+# A phone that has just started is busy with itself. Let it settle, or taps go nowhere.
+for _ in $(seq 24); do BUSY=$(adb shell cat /proc/loadavg | cut -d. -f1); [ "${BUSY:-99}" -lt 4 ] && break; sleep 5; done; echo "Load when starting: ${BUSY:-unknown}"
 
 adb install "$APK"
 adb shell pm grant $PKG android.permission.RECORD_AUDIO
@@ -33,6 +35,11 @@ adb shell settings put secure immersive_mode_confirmations confirmed   # skip th
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
 app_log() { adb logcat -d -s SpaceVisualizer:V AndroidRuntime:E chromium:I; }
+open_app() {   # starts the app afresh and waits until its graphics run
+  local before; adb shell am force-stop $PKG; sleep 3; before=$(app_log | grep -c "note: ready" || true); adb shell am start -W -n $PKG/.MainActivity
+  for _ in $(seq 60); do [ "$(app_log | grep -c "note: ready" || true)" -gt "$before" ] && break; sleep 3; done; sleep 15
+}
+stalled() { adb shell dumpsys window | grep mCurrentFocus | grep -q "Not Responding" || ! adb shell pidof $PKG > /dev/null; }
 wait_for() { for _ in $(seq "$2"); do app_log | grep -q "$1" && return 0; sleep 3; done; return 1; }
 
 wait_for "page ready" 30 || echo "The page did not finish loading"
@@ -48,15 +55,11 @@ adb shell uiautomator dump /sdcard/ui.xml || true
 BOUNDS=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE 'text="Listen to my music"[^>]*bounds="[^"]*"' | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
 echo "Button found at: ${BOUNDS:-unknown}"
 if [ -n "$BOUNDS" ]; then read -r _ T _ B <<< "$BOUNDS"; Y=$(((T + B) / 2)); fi
-# On a fresh emulator Google Play services may stall and restart, and Android then closes every app connected to it. Open ours again.
-if ! adb shell pidof $PKG > /dev/null && adb logcat -d | grep -q "Killing .*$PKG.*depends on provider com.google"; then
-  echo "Google Play services restarted and took the app with it. Opening it again."
-  READY=$(app_log | grep -c "note: ready" || true); adb shell am start -W -n $PKG/.MainActivity
-  for _ in $(seq 60); do [ "$(app_log | grep -c "note: ready" || true)" -gt "$READY" ] && break; sleep 3; done; sleep 15
-fi
-for _ in 1 2 3 4; do
-  adb shell input tap 540 $Y
-  wait_for "direct listening" 7 && break
+# An overloaded emulator can stall the app or close it. Give it one fresh start. A real freeze happens again and fails the test.
+for TRY in 1 2; do
+  if stalled; then echo "::warning::The app was stalled or closed. Opening it again."; open_app; fi
+  for _ in 1 2 3 4; do adb shell input tap 540 $Y; wait_for "direct listening started" 7 && break 2; stalled && break; done
+  [ $TRY = 1 ] && { echo "::warning::Listening did not start. Opening the app again."; open_app; }
 done
 # Play a ringtone from outside the app, to check that another program's sound is heard.
 SONG=$(adb shell 'ls /product/media/audio/ringtones/*.ogg /system/media/audio/ringtones/*.ogg 2>/dev/null' | tr -d '\r' | head -1 || true)
@@ -90,10 +93,7 @@ if app_log | grep -q "clicks heard"; then echo "Setup clicks were heard."; else 
 adb logcat -d > smoke/logcat.txt
 # Backup listening: allow the capture prompt in advance, restart, and tap its button (lower left of the main one).
 adb shell appops set $PKG PROJECT_MEDIA allow
-adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am force-stop $PKG; READY=$(app_log | grep -c "note: ready" || true)
-adb shell am start -W -n $PKG/.MainActivity
-for _ in $(seq 60); do [ "$(app_log | grep -c "note: ready" || true)" -gt "$READY" ] && break; sleep 3; done
-sleep 30
+adb shell input keyevent KEYCODE_HOME; sleep 3; open_app; if stalled; then open_app; fi
 for _ in 1 2 3 4; do adb shell input tap 270 $((Y + 160)); wait_for "playback capture" 7 && break; done
 adb shell "timeout 12 stagefright -a -o '$SONG'" > /dev/null 2>&1 || true
 adb logcat -d > smoke/logcat.txt

@@ -38,4 +38,19 @@ wait_for() { for _ in $(seq "$2"); do app_log | grep -q "$1" && return 0; sleep 
 wait_for "page ready" 30 || echo "The page did not finish loading"
 wait_for "note: ready" 60 || echo "The graphics were not ready in time"
 sleep 20
-adb exec-out screencap -p > smoke/1-start.png; sleep 25; adb exec-out screencap -p > smoke/2.png; app_log | grep SpaceVis | cut -c1-200; echo SURVIVED
+adb exec-out screencap -p > smoke/1-start.png
+# Software rendering is slow, so give each tap on "Listen to my music" time to land.
+# The button sits a fixed distance above the bottom edge.
+H=$(adb shell dumpsys window displays | grep -oE 'cur=[0-9]+x[0-9]+' | sed -n '1s/.*x//p')
+Y=$((H - 643)); echo "Screen height $H, tapping at $Y"
+adb shell dumpsys window windows | grep -E '^ *Window #' | head -12 || true
+adb shell uiautomator dump /sdcard/ui.xml || true
+BOUNDS=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE 'text="Listen to my music"[^>]*bounds="[^"]*"' | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
+echo "Button found at: ${BOUNDS:-unknown}"
+if [ -n "$BOUNDS" ]; then read -r _ T _ B <<< "$BOUNDS"; Y=$(((T + B) / 2)); fi
+for _ in 1 2 3 4; do
+  adb shell input tap 540 $Y
+  wait_for "direct listening" 7 && break
+done
+for i in $(seq 18); do adb shell input tap 540 500; sleep 3; done; echo OPENED; adb exec-out screencap -p > smoke/2.png
+adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am force-stop $PKG; sleep 2; app_log | grep -c SpaceVis; echo SURVIVED

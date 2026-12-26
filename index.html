@@ -707,7 +707,7 @@ void main(){
 uniform sampler2D uT,uG1,uG2; uniform vec2 uRes; uniform float uTime,uBeat,uGlow,uSnare,uDrop,uRush,uTension,uTwist,uWarp,uKal,uCalm,uOff; uniform sampler2D uAvg; uniform vec4 uShock; out vec4 o;
 #ifdef GLASS
 // Up to 16 drops, each a rounded box, run together where they nearly touch.
-const int MAX=16; uniform vec4 uBox[MAX]; uniform vec4 uTint[MAX]; uniform float uRad[MAX]; uniform int uN;
+const int MAX=16; uniform vec4 uBox[MAX]; uniform vec4 uTint[MAX]; uniform float uRad[MAX];
 uniform float uPx,uAlpha; uniform vec3 uTouch; uniform vec2 uLamp; uniform sampler2D uFrost;
 vec3 drop(vec2 p,vec4 b,float r){                        // distance, and which way is out
   vec2 q=p-b.xy, s=vec2(q.x<0.?-1.:1.,q.y<0.?-1.:1.), d=abs(q)-b.zw+r, m=max(d,0.); float l=length(m);
@@ -730,12 +730,11 @@ void main(){
 #ifdef GLASS
   vec2 to=f-uTouch.xy; float near=uTouch.z*exp(-dot(to,to)/(uPx*uPx*2600.)), melt=8.+26.*near;       // drops flow together around the finger
   vec3 g=vec3(1e4,0,0); vec4 tint=vec4(0); float half1=1e4;
-  for(int i=0;i<uN;i++){ vec2 far=abs(f-uBox[i].xy)-uBox[i].zw; if(max(far.x,far.y)>40.*uPx) continue;
-    vec3 e=drop(f,uBox[i],uRad[i])/vec3(uPx,1,1); float k=clamp(.5+.5*(g.x-e.x)/melt,0.,1.);
+  // Straight through, with no early exits: those crash the Android emulator's graphics, and phone drivers are no safer a bet.
+  for(int i=0;i<MAX;i++){ vec3 e=drop(f,uBox[i],uRad[i])/vec3(uPx,1,1); float k=clamp(.5+.5*(g.x-e.x)/melt,0.,1.);
     g=vec3(mix(g.x,e.x,k)-melt*k*(1.-k),mix(g.yz,e.yz,k)); tint=mix(tint,uTint[i],k); half1=mix(half1,min(uBox[i].z,uBox[i].w)/uPx,k); }
   float inside=smoothstep(.5,-.5,g.x), shade=.26*exp(-max(g.x-1.,0.)/8.);
-  if(g.x>=.5){ o=vec4(0,0,0,shade*uAlpha); return; }
-  vec2 nrm=g.yz; float w=min(half1,20.), edge=clamp(1.+g.x/w,0.,1.)*smoothstep(.0,.9,length(nrm)), bend=1.-sqrt(1.-edge*edge*.985);     // the shoulder of a round-edged slab
+  vec2 nrm=g.yz; float w=min(half1,20.), edge=clamp(1.+min(g.x,0.)/w,0.,1.)*smoothstep(.0,.9,length(nrm)), bend=1.-sqrt(1.-edge*edge*.985);     // the shoulder of a round-edged slab
   vec2 move=(-nrm*bend*34.*uPx)-to*near*.30; f+=move;
 #endif
   fit=uRes/min(uRes.x,uRes.y); vec2 q=(f*2.-uRes)/min(uRes.x,uRes.y); q.x+=uOff;
@@ -1500,8 +1499,9 @@ function panes(W, H, dpr, stars){
       boxes.set([x, y, w, h], n * 4); tints.set(d.c, n * 4); tints[n * 4 + 3] = d.fill; rads[n] = Math.min(w, h, el.classList.contains('card') ? 26 * dpr : 1e4); n++;
       x0 = Math.min(x0, x - w); y0 = Math.min(y0, y - h); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h);
     }
+    for (let i = n; i < 16; i++) { boxes.set([-1e5, -1e5, 1, 1], i * 4); tints.fill(0, i * 4, i * 4 + 4); rads[i] = 1; }      // unused places wait far away
     const m = 26 * dpr; x0 = Math.max(0, Math.floor(x0 - m)); y0 = Math.max(0, Math.floor(y0 - m)); x1 = Math.min(W, Math.ceil(x1 + m)); y1 = Math.min(H, Math.ceil(y1 + m)); if (!n || x1 <= x0 || y1 <= y0) continue;
-    gl.scissor(x0, y0, x1 - x0, y1 - y0); gl.uniform4fv(u.uBox, boxes); gl.uniform4fv(u.uTint, tints); gl.uniform1fv(u.uRad, rads); gl.uniform1i(u.uN, n); gl.uniform1f(u.uAlpha, p.a);
+    gl.scissor(x0, y0, x1 - x0, y1 - y0); gl.uniform4fv(u.uBox, boxes); gl.uniform4fv(u.uTint, tints); gl.uniform1fv(u.uRad, rads); gl.uniform1f(u.uAlpha, p.a);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);

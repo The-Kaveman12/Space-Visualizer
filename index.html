@@ -51,7 +51,7 @@ header p{margin:0;color:var(--dim);max-width:34ch;text-shadow:0 1px 10px #000}
 #newdevice>div{grid-column:1/-1;padding:13px 20px 14px}
 #newdevice b{display:block;font-size:18px;margin-bottom:2px}#newdevice p{margin:0;font-size:15px;color:var(--dim)}#newdevice button{white-space:nowrap;padding-inline:8px}
 @media (max-height:600px){header:has(~#newdevice:not([hidden])) p{display:none}}
-.app #newdevice:not([hidden])~.go .main{color:var(--ink);background:#ffffff1f;text-shadow:0 0 10px #000a,0 0 3px #0008}.lit #newdevice:not([hidden])~.go .main{background:none}
+.go .main{color:#fff;text-shadow:0 0 12px #1a0436,0 0 5px #1a0436cc,0 1px 2px #1a0436b0;background:linear-gradient(90deg,#170a38,#5a1fb0 28%,#e0378f 50%,#5a1fb0 72%,#170a38)}      /* a stand-in until the nebula is drawn */
 
 /* ---- Controls */
 #bar{position:fixed;left:var(--l);right:var(--r);bottom:var(--b);max-width:460px;margin-inline:auto;display:grid;gap:9px;
@@ -708,7 +708,7 @@ uniform sampler2D uT,uG1,uG2; uniform vec2 uRes; uniform float uTime,uBeat,uGlow
 #ifdef GLASS
 // Up to 16 drops, each a rounded box, run together where they nearly touch.
 const int MAX=16; uniform vec4 uBox[MAX]; uniform vec4 uTint[MAX]; uniform float uRad[MAX];
-uniform float uPx,uAlpha; uniform vec3 uTouch; uniform vec2 uLamp; uniform sampler2D uFrost;
+uniform float uPx,uAlpha; uniform vec3 uTouch; uniform vec2 uLamp; uniform sampler2D uFrost,uGas; uniform float uNeb[MAX];
 vec3 drop(vec2 p,vec4 b,float r){                        // distance, and which way is out
   vec2 q=p-b.xy, s=vec2(q.x<0.?-1.:1.,q.y<0.?-1.:1.), d=abs(q)-b.zw+r, m=max(d,0.); float l=length(m);
   return l>0.?vec3(l-r,s*m/l):vec3(max(d.x,d.y)-r,d.x>d.y?vec2(s.x,0):vec2(0,s.y)); }
@@ -729,10 +729,10 @@ void main(){
   vec2 f=gl_FragCoord.xy;
 #ifdef GLASS
   vec2 to=f-uTouch.xy; float near=uTouch.z*exp(-dot(to,to)/(uPx*uPx*2600.)), melt=8.+26.*near;       // drops flow together around the finger
-  vec3 g=vec3(1e4,0,0); vec4 tint=vec4(0); float half1=1e4;
+  vec3 g=vec3(1e4,0,0); vec4 tint=vec4(0); float half1=1e4, neb=0.; vec4 nb=vec4(0,0,1,1);
   // Straight through, with no early exits: those crash the Android emulator's graphics, and phone drivers are no safer a bet.
   for(int i=0;i<MAX;i++){ vec3 e=drop(f,uBox[i],uRad[i])/vec3(uPx,1,1); float k=clamp(.5+.5*(g.x-e.x)/melt,0.,1.);
-    g=vec3(mix(g.x,e.x,k)-melt*k*(1.-k),mix(g.yz,e.yz,k)); tint=mix(tint,uTint[i],k); half1=mix(half1,min(uBox[i].z,uBox[i].w)/uPx,k); }
+    g=vec3(mix(g.x,e.x,k)-melt*k*(1.-k),mix(g.yz,e.yz,k)); tint=mix(tint,uTint[i],k); neb=mix(neb,uNeb[i],k); nb=mix(nb,uBox[i],step(.5,uNeb[i])); half1=mix(half1,min(uBox[i].z,uBox[i].w)/uPx,k); }
   float inside=smoothstep(.5,-.5,g.x), shade=.26*exp(-max(g.x-1.,0.)/8.);
   vec2 nrm=g.yz; float w=min(half1,20.), edge=clamp(1.+min(g.x,0.)/w,0.,1.)*smoothstep(.0,.9,length(nrm)), bend=1.-sqrt(1.-edge*edge*.985);     // the shoulder of a round-edged slab
   vec2 move=(-nrm*bend*34.*uPx)-to*near*.30; f+=move;
@@ -765,16 +765,32 @@ void main(){
 #ifdef GLASS
   // Dark scenery passes through untouched. Only glare is held back, so white lettering reads over an exploding star.
   float L=dot(c,vec3(.25,.6,.15)), cap=L<.2?L:.2+.24*(1.-exp(-(L-.2)/.24)); c*=cap/max(L,1e-3);
-  c=c*(1.+.5*bend)+.042;
+  c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,1.-.55*bend)*(1.+.3*bend)+.042;      // the bent rim gathers light, not colour, so faint gas behind can't paint an outline
   c=mix(c,tint.rgb*(.96+.06*edge)+c*.05,tint.a);
+  vec3 gas=texture(uGas,(mix(gl_FragCoord.xy,f,.22)-nb.xy)/nb.zw*.5+.5).rgb; c=mix(c,gas*(1.+.22*edge)+c*.06,.95*neb);
   c+=near*(.20+.25*edge);
   float lit=dot(nrm,uLamp), line=smoothstep(-1.7,-.7,g.x), rim=.07+.72*pow(max(lit,0.),4.)+.42*pow(max(-lit,0.),6.);
-  c+=line*rim*(.55+1.6*c)*(1.-.4*tint.a)*1.1+edge*edge*edge*(.035+.13*pow(max(lit,0.),2.)+.10*pow(max(-lit,0.),2.))*(.6+1.4*c)*(1.-.85*tint.a);
+  vec3 tone=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.25+.6*neb); c+=line*rim*(.60+1.3*tone)*(1.-.4*tint.a)*1.1+edge*edge*edge*(.035+.13*pow(max(lit,0.),2.)+.10*pow(max(-lit,0.),2.))*(.6+1.2*tone)*(1.-.85*tint.a);
   o=vec4(clamp(c,0.,1.)*inside*uAlpha,mix(shade,1.,inside)*uAlpha);
 #else
   o=vec4(c+(h(gl_FragCoord.xy+fract(uTime))-.5)*.010,1.);
 #endif
 }
+</script>
+
+<script type="x-shader" id="nebula-f">
+// The nebula inside the main button: a pink heart fading to indigo, drifting and breathing slowly. Drawn small, then seen through the glass.
+uniform sampler3D uNoise; uniform vec2 uP,uSize; uniform float uTime,uGlow; out vec4 o;
+float fb(vec3 p){ float s=0.,a=.5; for(int i=0;i<5;i++){ s+=a*(texture(uNoise,p/16.).r-.5); p=p.yxz*vec3(2.03,2.03,1.3)+vec3(3.7,1.9,5.1); a*=.56; } return clamp(.5+s*1.45,0.,1.); }
+float fil(vec3 p){ float s=0.,a=.55; for(int i=0;i<4;i++){ float n=1.-abs(2.*texture(uNoise,p/16.).r-1.)*2.2; s+=a*max(n,0.)*max(n,0.); p=p.yxz*vec3(2.1,2.1,1.2)+vec3(1.7,8.9,2.1); a*=.52; } return s; }
+float ha(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
+float dots(vec2 u,float cell,float keep,float t){ vec2 g=u/cell,i=floor(g); float a=ha(i); vec2 c=fract(g)-.5-(vec2(ha(i+3.1),ha(i+7.7))-.5)*.6; return step(a,keep)*smoothstep(1.05,.1,length(c)*cell)*(.6+.4*sin(t*(1.+a*20.)+a*90.)); }
+vec3 stars(vec2 u,float t){ return vec3(1.,.95,1.)*dots(u,15.,.30,t)*.95+vec3(1.,.82,.95)*dots(u+31.,8.,.18,t)*.55; }
+void main(){ vec2 hs=uSize, u=(gl_FragCoord.xy*uP*2.-1.)*hs; float t=uTime;
+  vec3 q=vec3(u/56.,t*.05); vec2 w=vec2(fb(q*.9),fb(q*.9+7.3))-.5; vec2 e=(u+w*46.)/hs; q.xy+=w*1.1; float r=length(e*vec2(1.25,.55)), a=fb(q*1.4), d=fb(q*1.8+vec3(9.,2.,1.)), f=fil(q*1.4+2.);
+  float k=clamp(1.02-r+(a-.5)*1.1+.05*sin(t*.55),0.,1.); vec3 c=mix(vec3(.05,.02,.15),vec3(.38,.10,.76),smoothstep(.0,.5,k)); c=mix(c,vec3(.93,.20,.58),smoothstep(.42,.95,k)); c+=mix(vec3(.6,.3,1.),vec3(1.,.55,.75),k)*f*(.12+.35*k);
+  c*=mix(.34,1.08,smoothstep(.32,.54,d)); c*=1.-.20*exp(-dot(u/vec2(96.,17.),u/vec2(96.,17.)));      // a touch of shade behind the label
+  o=vec4((c+stars(u,t))*(1.+.4*uGlow),1.); }
 </script>
 
 <script type="x-shader" id="bake-f">
@@ -1300,7 +1316,7 @@ function points(s, P, n, w, h){
 const dustP = program(HEAD + vertexCommon + src('dust-v'), HEAD + src('dust-f'));
 const blurP = program(FULL, HEAD + 'uniform vec2 uP;' + src('blur-f'));
 const eyeP = program(FULL, HEAD + 'uniform sampler2D uT; out vec4 o; void main(){ o=vec4(textureLod(uT,vec2(.5),12.).rgb,.04); }');
-const postP = program(FULL, HEAD + src('post-f')), glassP = program(FULL, HEAD + '#define GLASS\n' + src('post-f'));
+const postP = program(FULL, HEAD + src('post-f')), glassP = program(FULL, HEAD + '#define GLASS\n' + src('post-f')), gasP = program(FULL, HEAD + src('nebula-f'));
 const plain = gl.createVertexArray(); gl.bindVertexArray(plain);
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
@@ -1327,7 +1343,7 @@ function size(t, w, h){
   params(gl.TEXTURE_2D, gl.LINEAR, gl.CLAMP_TO_EDGE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
 }
-const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target(), eye = target(), tiny = target(), f1 = target(), f1b = target();
+const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target(), eye = target(), tiny = target(), f1 = target(), f1b = target(), gas = target();
 const bind = (unit, tex, kind = gl.TEXTURE_2D) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, tex); };
 
 const view = {
@@ -1477,7 +1493,7 @@ function lens(u, W, H){
 /* Liquid glass. Costs nothing while no controls are showing, and otherwise only the area they cover. */
 const AMBER = [1, .70, .48], LIGHT = [.97, .95, .93], lamp = { a: 2.1, want: 2.1, on: false, touch: [0, 0, 0] };
 const tilt = e => { if (e.gamma !== null) lamp.want = 2.1 - clamp((e.gamma + (e.beta - 40) * .5) * .022, -1.1, 1.1); };        // the highlights slide round the rims as the phone tilts
-const boxes = new Float32Array(64), tints = new Float32Array(64), rads = new Float32Array(16);
+const boxes = new Float32Array(64), tints = new Float32Array(64), rads = new Float32Array(16), nebs = new Float32Array(16);
 function panes(W, H, dpr, stars){
   const open = $('setup').hidden && $('check').hidden ? pools.filter(p => { const st = getComputedStyle(p.el); p.a = st.visibility === 'hidden' ? 0 : +st.opacity; return p.a > .01; }) : [];
   if (!!open.length !== lamp.on) { lamp.on = !!open.length; if (lamp.on) addEventListener('deviceorientation', tilt); else removeEventListener('deviceorientation', tilt); }
@@ -1487,21 +1503,27 @@ function panes(W, H, dpr, stars){
   size(f1, fw, fh); size(f1b, fw, fh); blur(main, f1b, 1, 0, 0); blur(f1b, f1, 0, 1, 0);
   const now = performance.now(), dt = Math.min(.1, (now - (lamp.t || 0)) / 1000), ease = 1 - Math.exp(-dt * 15); lamp.t = now;      // by the clock, so a slow phone feels the same
   lamp.a += (lamp.want - lamp.a) * (1 - Math.exp(-dt * 6)); const T = lamp.touch; T[2] += ((held ? 1 : 0) - T[2]) * (1 - Math.exp(-dt * (held ? 26 : 7))); if (held) { T[0] = held.at[0]; T[1] = held.at[1]; }
-  const u = glassP.u; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(glassP.p); lens(u, W, H); bind(5, f1.tex); gl.uniform1i(u.uFrost, 5);
+  const star = start.classList.contains('gone') && !open.some(p => p.el === start) ? null : pools[0].drops.find(d => d.el.offsetWidth && d.el.matches('.go .main'));
+  if (star) {
+    const bw = star.el.offsetWidth, bh = star.el.offsetHeight, g = gasP.u, sharp = Math.min(2, dpr); size(gas, Math.round(bw * sharp), Math.round(bh * sharp));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gas.fbo); gl.viewport(0, 0, gas.w, gas.h); gl.useProgram(gasP.p); bind(0, noiseTex, gl.TEXTURE_3D); gl.uniform1i(g.uNoise, 0);
+    gl.uniform2f(g.uP, 1 / gas.w, 1 / gas.h); gl.uniform2f(g.uSize, bw / 2, bh / 2); gl.uniform1f(g.uTime, view.time); gl.uniform1f(g.uGlow, view.calm ? 0 : audio.glow); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  const u = glassP.u; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.useProgram(glassP.p); lens(u, W, H); bind(5, f1.tex); gl.uniform1i(u.uFrost, 5); if (!gas.w) size(gas, 2, 2); bind(6, gas.tex); gl.uniform1i(u.uGas, 6);
   gl.uniform1f(u.uPx, dpr); gl.uniform2f(u.uLamp, Math.cos(lamp.a), Math.sin(lamp.a)); gl.uniform3f(u.uTouch, T[0] * dpr, H - T[1] * dpr, T[2]);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.SCISSOR_TEST);
   for (const p of open) {
     let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
     for (const d of p.drops) {
       const el = d.el; if (!el.offsetWidth || n > 15) continue; const b = el.getBoundingClientRect(), w = b.width * dpr / 2, h = b.height * dpr / 2, x = b.left * dpr + w, y = H - b.top * dpr - h;
-      const main1 = el.classList.contains('main') && !(p.el === start && el.id !== 'newgo' && !$('newdevice').hidden), on = el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-expanded') === 'true';
+      const cosmic = d === star, main1 = el.classList.contains('main') && !cosmic, on = el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-expanded') === 'true';
       const goal = el.id === 'tapbeat' ? .06 + .7 * audio.kick : main1 ? .94 : on ? .90 : 0; d.fill += (goal - d.fill) * (!d.c ? 1 : el.id === 'tapbeat' ? .6 : ease); if (main1 || el.id === 'tapbeat') d.c = AMBER; else if (on || !d.c) d.c = LIGHT;
-      boxes.set([x, y, w, h], n * 4); tints.set(d.c, n * 4); tints[n * 4 + 3] = d.fill; rads[n] = Math.min(w, h, el.classList.contains('card') ? 26 * dpr : 1e4); n++;
+      boxes.set([x, y, w, h], n * 4); tints.set(d.c, n * 4); tints[n * 4 + 3] = d.fill; nebs[n] = cosmic ? 1 : 0; rads[n] = Math.min(w, h, el.classList.contains('card') ? 26 * dpr : 1e4); n++;
       x0 = Math.min(x0, x - w); y0 = Math.min(y0, y - h); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h);
     }
-    for (let i = n; i < 16; i++) { boxes.set([-1e5, -1e5, 1, 1], i * 4); tints.fill(0, i * 4, i * 4 + 4); rads[i] = 1; }      // unused places wait far away
+    for (let i = n; i < 16; i++) { boxes.set([-1e5, -1e5, 1, 1], i * 4); tints.fill(0, i * 4, i * 4 + 4); rads[i] = 1; nebs[i] = 0; }      // unused places wait far away
     const m = 26 * dpr; x0 = Math.max(0, Math.floor(x0 - m)); y0 = Math.max(0, Math.floor(y0 - m)); x1 = Math.min(W, Math.ceil(x1 + m)); y1 = Math.min(H, Math.ceil(y1 + m)); if (!n || x1 <= x0 || y1 <= y0) continue;
-    gl.scissor(x0, y0, x1 - x0, y1 - y0); gl.uniform4fv(u.uBox, boxes); gl.uniform4fv(u.uTint, tints); gl.uniform1fv(u.uRad, rads); gl.uniform1f(u.uAlpha, p.a);
+    gl.scissor(x0, y0, x1 - x0, y1 - y0); gl.uniform4fv(u.uBox, boxes); gl.uniform4fv(u.uTint, tints); gl.uniform1fv(u.uRad, rads); gl.uniform1fv(u.uNeb, nebs); gl.uniform1f(u.uAlpha, p.a);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);

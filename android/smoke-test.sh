@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Installs the APK on an emulator, starts direct listening and fails on any crash or page error.
 set -euo pipefail
-trap 'echo "::error::Stopped at line $LINENO: $BASH_COMMAND"; adb devices; free -m | head -2; tail -5 smoke/emulator.txt; timeout 20 adb logcat -d -s SpaceVisualizer:V AndroidRuntime:E lowmemorykiller:I DEBUG:V | cut -c1-240 | tail -40' ERR
+adb() { timeout 100 "$(type -P adb)" "$@"; }      # never hang on a dead emulator
+stopped() {
+  echo "::error::Stopped at line $1: $2"; trap - ERR; set +e
+  pgrep -fa 'qemu|emulator' | cut -c1-120; free -m | head -2; sudo dmesg | grep -i -E 'killed|oom|segfault|qemu' | tail -5; echo "--- emulator log"; grep -v -i 'unknown opcode' smoke/emulator.txt | tail -25 | cut -c1-240
+}
+trap 'stopped "$LINENO" "$BASH_COMMAND"' ERR
 APK=$1; PKG=io.github.thekaveman12.spacevisualizer; IMG='system-images;android-34;google_apis;x86_64'
 BIN="$ANDROID_HOME/cmdline-tools/latest/bin"; export PATH="$BIN:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p smoke "$ANDROID_AVD_HOME"
@@ -10,7 +15,7 @@ sudo chmod 666 /dev/kvm
 yes | sdkmanager --install "$IMG" emulator platform-tools > /dev/null || true
 echo no | avdmanager create avd -n phone -k "$IMG" --force
 emulator -avd phone -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 > smoke/emulator.txt 2>&1 &
-timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+timeout 420 "$(type -P adb)" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 adb shell wm size 1080x2400; adb shell wm density 420; sleep 10
 
 adb install "$APK"
@@ -30,7 +35,7 @@ adb exec-out screencap -p > smoke/1-start.png
 H=$(adb shell dumpsys window displays | grep -oE 'cur=[0-9]+x[0-9]+' | sed -n '1s/.*x//p')
 Y=$((H * 96 / 100 - 193 * 420 / 160)); echo "Screen height $H, tapping at $Y"
 adb shell dumpsys window windows | grep -E '^ *Window #' | head -12 || true
-timeout 60 adb shell uiautomator dump /sdcard/ui.xml || true
+adb shell uiautomator dump /sdcard/ui.xml || true
 BOUNDS=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE 'text="Listen to my music"[^>]*bounds="[^"]*"' | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
 echo "Button found at: ${BOUNDS:-unknown}"
 if [ -n "$BOUNDS" ]; then read -r _ T _ B <<< "$BOUNDS"; Y=$(((T + B) / 2)); fi

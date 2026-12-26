@@ -65,9 +65,11 @@ button() {   # text, then a fallback height in pixels
   if [ -n "$b" ]; then read -r l t r m <<< "$b"; echo "$1 at $b"; adb shell input tap $(((l + r) / 2)) $(((t + m) / 2)); else echo "$1 guessed at $2"; adb shell input tap 540 "$2"; fi
 }
 for _ in 1 2 3; do
-  adb shell input tap 540 700; sleep 3; button "Sync" $((H - 418)); sleep 4
-  button "Set up with clicks instead" $((H - 122)); sleep 4; button "Play the clicks" $((H / 2 + 97))
-  wait_for "clicks started" 5 && break; adb shell input keyevent KEYCODE_ESCAPE; sleep 2
+  sleep 12                                         # let the controls hide themselves, so the next tap shows them
+  adb shell input tap 540 500; sleep 2; adb shell input tap 540 $((H - 418)); sleep 3      # Sync
+  adb shell input tap 540 $((H - 122)); sleep 3; adb shell input tap 540 $((H / 2 + 97))      # Set up with clicks, Play the clicks
+  wait_for "clicks started" 6 && break
+  button "Close" 500                               # a tap landed late and opened the check page
 done
 wait_for "clicks heard" 8 || true
 adb exec-out screencap -p > smoke/3-setup.png

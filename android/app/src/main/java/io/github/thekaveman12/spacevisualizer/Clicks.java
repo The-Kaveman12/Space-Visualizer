@@ -64,7 +64,11 @@ final class Clicks {
         } catch (RuntimeException e) {
             Log.w("SpaceVisualizer", "clicks failed", e);
         } finally {
-            if (t != null) t.release();
+            if (t != null) {
+                try { t.pause(); t.flush(); } catch (IllegalStateException ignored) { }      // silence at once, not after the buffer runs out
+                t.release();
+                Log.i("SpaceVisualizer", "clicks stopped");
+            }
         }
     }
 }

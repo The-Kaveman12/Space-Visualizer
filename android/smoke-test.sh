@@ -48,6 +48,12 @@ adb shell uiautomator dump /sdcard/ui.xml || true
 BOUNDS=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE 'text="Listen to my music"[^>]*bounds="[^"]*"' | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
 echo "Button found at: ${BOUNDS:-unknown}"
 if [ -n "$BOUNDS" ]; then read -r _ T _ B <<< "$BOUNDS"; Y=$(((T + B) / 2)); fi
+# On a fresh emulator Google Play services may stall and restart, and Android then closes every app connected to it. Open ours again.
+if ! adb shell pidof $PKG > /dev/null && adb logcat -d | grep -q "Killing .*$PKG.*depends on provider com.google"; then
+  echo "Google Play services restarted and took the app with it. Opening it again."
+  READY=$(app_log | grep -c "note: ready" || true); adb shell am start -W -n $PKG/.MainActivity
+  for _ in $(seq 60); do [ "$(app_log | grep -c "note: ready" || true)" -gt "$READY" ] && break; sleep 3; done; sleep 15
+fi
 for _ in 1 2 3 4; do
   adb shell input tap 540 $Y
   wait_for "direct listening" 7 && break

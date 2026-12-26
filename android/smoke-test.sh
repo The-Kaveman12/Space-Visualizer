@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Installs the APK on an emulator, starts direct listening and fails on any crash or page error.
-set -euo pipefail
-adb() { timeout 100 "$(type -P adb)" "$@"; }      # never hang on a dead emulator
+set -Eeuo pipefail
+adb() { echo "+ $*" | cut -c1-90 >> smoke/steps.txt; timeout 100 "$(type -P adb)" "$@"; }      # never hang on a dead emulator
+mkdir -p smoke
 stopped() {
   echo "::error::Stopped at line $1: $2"; trap - ERR; set +e
+  echo "--- last steps"; tail -4 smoke/steps.txt; echo "--- phone log"; timeout 20 "$(type -P adb)" logcat -d 2>/dev/null | grep -E "SpaceVisualizer|ANR|Watchdog|FATAL|audioserver" | tail -25 | cut -c1-240
   pgrep -fa 'qemu|emulator' | cut -c1-120; free -m | head -2; sudo dmesg | grep -i -E 'killed|oom|segfault|qemu' | tail -5; echo "--- emulator log"; grep -v -i 'unknown opcode' smoke/emulator.txt | tail -25 | cut -c1-240
 }
 trap 'stopped "$LINENO" "$BASH_COMMAND"' ERR

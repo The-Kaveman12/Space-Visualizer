@@ -2,8 +2,9 @@
 # Installs the APK on an emulator, starts direct listening and fails on any crash or page error.
 set -Eeuo pipefail
 adb() { echo "+ $*" | cut -c1-90 >> smoke/steps.txt; timeout 100 "$(type -P adb)" "$@"; }      # never hang on a dead emulator
-mkdir -p smoke
+mkdir -p smoke; exec 3>&1
 stopped() {
+  exec >&3 2>&1                                    # the failing command may have been writing to a file
   echo "::error::Stopped at line $1: $2"; trap - ERR; set +e
   if [ -n "${EMU:-}" ] && ! kill -0 "$EMU" 2>/dev/null && [ -z "${RETRIED:-}" ]; then
     echo "::warning::The emulator itself crashed, which is not the app's doing. Starting over once."

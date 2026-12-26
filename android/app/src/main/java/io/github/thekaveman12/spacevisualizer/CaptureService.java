@@ -29,6 +29,7 @@ public final class CaptureService extends Service {
     static Listener listener;
     private MediaProjection projection;
     private Object session;
+    private final Handler retry = new Handler(Looper.getMainLooper());
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
@@ -42,21 +43,38 @@ public final class CaptureService extends Service {
             projection.registerCallback(new MediaProjection.Callback() {
                 @Override public void onStop() { stopSelf(); }
             }, new Handler(Looper.getMainLooper()));
-            AudioRecord record = new AudioRecord.Builder()
-                .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(48000).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
-                .setAudioPlaybackCaptureConfig(new AudioPlaybackCaptureConfiguration.Builder(projection)
-                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME)
-                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build())
-                .build();
-            session = AudioTap.startCapture(record);
-            tell("ok");
+            listen(6);
         } catch (RuntimeException e) {
             Log.w("SpaceVisualizer", "playback capture failed", e);
             tell("unsupported");
             stopSelf();
         }
         return START_NOT_STICKY;
+    }
+
+    /** Android sometimes needs a moment after permission is given before it hands over a working recorder. */
+    @SuppressLint("MissingPermission")
+    private void listen(int tries) {
+        AudioRecord record = null;
+        try {
+            record = new AudioRecord.Builder()
+                .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(48000).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
+                .setAudioPlaybackCaptureConfig(new AudioPlaybackCaptureConfiguration.Builder(projection)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build())
+                .build();
+        } catch (RuntimeException e) { Log.w("SpaceVisualizer", "recorder not ready", e); }
+        if (record != null && record.getState() == AudioRecord.STATE_INITIALIZED) {
+            session = AudioTap.startCapture(record);
+            tell("ok");
+            return;
+        }
+        if (record != null) record.release();
+        if (tries > 1) { retry.postDelayed(() -> listen(tries - 1), 300); return; }
+        Log.w("SpaceVisualizer", "playback capture failed: no recorder");
+        tell("unsupported");
+        stopSelf();
     }
 
     private Notification notification() {
@@ -72,6 +90,7 @@ public final class CaptureService extends Service {
     private static void tell(String result) { if (listener != null) listener.onCapture(result); }
 
     @Override public void onDestroy() {
+        retry.removeCallbacksAndMessages(null);
         if (AudioTap.stopIfCurrent(session)) tell("stopped");
         if (projection != null) projection.stop();
         super.onDestroy();

@@ -1211,7 +1211,7 @@ function shock(){ view.lastShock = 0; view.shocks[view.shockI] = 0; view.shockI 
 /* Each scene starts its journey from the beginning and keeps the resolution it proved it can run at. */
 function arrive(){
   const v = view, old = SCENES[v.scene], s = SCENES[v.scene = v.want];
-  old.budget = [v.pixels, pace.half]; [v.pixels, pace.half] = s.budget ?? [clamp(v.pixels, LOW, 700000), false]; pace.gpu = pace.late = pace.seen = pace.since = pace.wait = 0; pace.ceiling = HIGH;
+  old.budget = [v.pixels, pace.half]; [v.pixels, pace.half] = s.budget ?? [clamp(v.pixels, 50000, 700000), pace.half && v.pixels < LOW]; pace.gpu = pace.late = pace.seen = pace.since = pace.wait = 0; pace.ceiling = HIGH;
   v.flow = 5; captionFor(s);
 }
 /* A line of plain text that puts a size on what you are looking at. */
@@ -1551,6 +1551,16 @@ addEventListener('keydown', e => {
 
 // Get the next scene ready while there is time to spare, so changing scenes never stalls the music.
 sceneProgram(SCENES[0]); if (SCENES[0].budget) pace.half = SCENES[0].budget[1];
+/* First run on a new phone: time a small picture and pick a resolution to match, rather than guess high and choke. */
+if (!SCENES[0].budget && view.pixels > 60000) {
+  const px = new Uint8Array(4), test = target(); let ms = 1e9; size(test, 160, 160);
+  for (let i = 0; i < 4 && (i < 2 || ms < 60); i++) {
+    const t = performance.now(); gl.bindFramebuffer(gl.FRAMEBUFFER, test.fbo); gl.viewport(0, 0, 160, 160); common(SCENES[0].prog, 160, 160); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, HDR ? gl.FLOAT : gl.UNSIGNED_BYTE, HDR ? new Float32Array(4) : px); if (i) ms = Math.min(ms, performance.now() - t);
+  }
+  gl.deleteFramebuffer(test.fbo); gl.deleteTexture(test.tex);
+  view.pixels = Math.round(clamp(25600 * 9 / Math.max(.3, ms - .3), 50000, 700000)); if (view.pixels < 130000) { pace.half = true; view.pixels = Math.min(130000, view.pixels * 1.7); }
+}
 function warmUp(){
   const near = SCENES.map((_, i) => SCENES[(view.want + i) % SCENES.length]), busy = near.find(s => s.begun), next = near.find(s => !s.prog);
   if (busy) { if (done(busy.begun[0]) && ready(busy)) sceneProgram(busy); }

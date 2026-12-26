@@ -27,11 +27,11 @@ for (const [path, P] of Object.entries(PATHS)) {
 // End to end: when does the picture move, compared with when the listener hears the kick?
 console.log('\nPicture against ear (negative = picture early)\nsetup                                        kicks shown  typical  worst 10%');
 const SCREEN = .04, s = songs()[0];
-for (const [label, ear, delay, taps] of [['phone speaker, direct', 0, -SCREEN], ['Bluetooth 120 ms late, tapped', .12, null, 1], ['Bluetooth 250 ms late, untouched (before)', .25, -SCREEN], ['Bluetooth 250 ms late, tapped', .25, null, 1], ['Bluetooth 330 ms late, tapped', .33, null, 1], ['Bluetooth capture, 180 ms reported', .18, .18 - SCREEN]]) {
+for (const [label, ear, delay, taps] of [['phone speaker, direct', 0, -SCREEN], ['Bluetooth 120 ms late, tapped', .12, null, 1], ['Android overcorrects by 150 ms, tapped', -.15, null, 1], ['Bluetooth 250 ms late, untouched (before)', .25, -SCREEN], ['Bluetooth 250 ms late, tapped', .25, null, 1], ['Bluetooth 330 ms late, tapped', .33, null, 1], ['Bluetooth capture, 180 ms reported', .18, .18 - SCREEN]]) {
   const P = PATHS['direct, full volume'], G = new Stage(P.gate), shown = []; let D = delay ?? -SCREEN, tapped = [];
   for (let t = .02, i = 0; t < s.len - .5; t += 1 / 60, i++) {
     for (const u of [t - .008, t]) G.hear(u, P.frame(s.x, Math.round(u * RATE)));
-    if (taps && delay === null && t > 8 && !tapped.length) { tapped = s.kicks.slice(4, 12).map((k, j) => k + ear + [.02, -.03, .01, .03, -.02, 0, .015, -.01][j]); const d = matchTaps(tapped, G.onsets, .15); D = d - SCREEN; console.log(`  (tapping along measured ${Math.round(d * 1000)} ms)`); }
+    if (taps && delay === null && t > 8 && !tapped.length) { tapped = s.kicks.slice(4, 12).map((k, j) => k + ear + [.02, -.03, .01, .03, -.02, 0, .015, -.01][j]); const d = matchTaps(tapped, G.onsets, .08); D = d - SCREEN; console.log(`  (tapping along measured ${Math.round(d * 1000)} ms)`); }
     G.tick(t, D); if (G.hits.kick && t > 9) shown.push(t + SCREEN);
   }
   const err = s.kicks.filter(k => k > 9.5 && k < s.len - 1.5).map(k => shown.map(x => x - k - ear).reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a, 9)), ok = err.filter(e => Math.abs(e) < .1), worst = ok.map(Math.abs).sort((a, b) => a - b)[ok.length * .9 | 0];

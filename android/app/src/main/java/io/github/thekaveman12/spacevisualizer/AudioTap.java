@@ -6,6 +6,7 @@ import android.media.AudioTimestamp;
 import android.media.audiofx.Visualizer;
 import android.util.Log;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 
 /** Reads the phone's own sound output and keeps the latest spectrum ready for the page. */
 final class AudioTap {
@@ -75,7 +76,7 @@ final class AudioTap {
     /** For the page's check screen. */
     static synchronized String state() {
         Worker w = worker;
-        return w == null ? "off" : (w instanceof DirectWorker ? "direct" : "backup") + (w.boosted ? ", boosted" : "") + ", " + Math.round(w.peakDb) + " dB";
+        return w == null ? "off" : (w instanceof DirectWorker ? "direct" : "backup") + (w.boosted ? ", boosted" : "") + ", " + Math.round(w.peakDb) + " dB, repeats " + w.repeats;
     }
 
     static synchronized void stop() {
@@ -95,6 +96,7 @@ final class AudioTap {
         private boolean heard;
         volatile boolean boosted;
         volatile float peakDb = -96;
+        volatile int repeats;
 
         Worker() { super("audio-tap"); }
         abstract boolean step() throws InterruptedException;
@@ -127,10 +129,10 @@ final class AudioTap {
 
     private static final class DirectWorker extends Worker {
         private final Visualizer v;
-        private final byte[] wave;
+        private final byte[] wave, before;
         private final float rate;
 
-        DirectWorker(Visualizer v, int size) { this.v = v; wave = new byte[size]; rate = v.getSamplingRate() / 1000f; }
+        DirectWorker(Visualizer v, int size) { this.v = v; wave = new byte[size]; before = new byte[size]; rate = v.getSamplingRate() / 1000f; }
 
         private final Visualizer.MeasurementPeakRms level = new Visualizer.MeasurementPeakRms();
         private int loudest = 127, ticks;
@@ -140,6 +142,10 @@ final class AudioTap {
             long at = System.nanoTime();
             if (v.getWaveForm(wave) == Visualizer.SUCCESS) {
                 int peak = 0;
+                // When its feed stalls, Android returns the last sound again. Passing that on would look like a held note.
+                boolean same = Arrays.equals(wave, before);
+                System.arraycopy(wave, 0, before, 0, wave.length);
+                if (same && !flat(wave)) { repeats++; sleep(4); return true; }
                 for (byte b : wave) peak = Math.max(peak, Math.abs((b & 255) - 128));
                 float gain = 1 / 128f;
                 if (v.getMeasurementPeakRms(level) == Visualizer.SUCCESS) peakDb = Math.max(-96, level.mPeak / 100f);
@@ -154,6 +160,11 @@ final class AudioTap {
                 adapt(peak);
             }
             sleep(Math.max(1, 9 - (System.nanoTime() - at) / 1000000));
+            return true;
+        }
+
+        private static boolean flat(byte[] w) {
+            for (byte b : w) if (Math.abs((b & 255) - 128) > 1) return false;
             return true;
         }
 

@@ -103,6 +103,7 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
     <div id="guide" hidden><h2>Sync your headphones</h2><p id="guidetext"></p></div>
     <button id="tapbeat">Tap here on each beat you hear</button>
     <label for="offset">Timing <input id="offset" type="range" min="-200" max="600" step="5"> <output id="offsetval"></output></label>
+    <div class="two" id="syncask" hidden><button id="syncno">No, try another</button><button id="syncyes">Yes, it matches</button></div>
     <small id="syncinfo"></small>
     <button id="synclater" hidden>Not now</button>
   </div>
@@ -881,7 +882,7 @@ class Stage {
     Object.assign(this, { spec: new Float32Array(64), bass: 0, mid: 0, treb: 0, level: 0, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, hits: {}, silent: true });
   }
   hear(t, db){
-    const f = this.engine.push(t, db); this.frames.push(f); if (this.frames.length > 200) this.frames.shift();
+    const f = this.engine.push(t, db); this.frames.push(f); this.gap = Math.max((this.gap || 0) * .999, t - (this.heardAt ?? t)); this.count = (this.count || 0) + 1; this.heardAt = t; if (this.frames.length > 200) this.frames.shift();
     for (const e of f.events) { this.queue.push(e); this.plan[e.type]?.heard(e.t, e.power); if (e.type !== 'hat') { this.onsets.push({ t: e.t, power: e.power * (e.type === 'kick' ? 1 : .5) }); if (this.onsets.length > 80) this.onsets.shift(); } }
   }
   strike(name, power){
@@ -893,12 +894,12 @@ class Stage {
     const fade = (x, tau) => x * Math.exp(-dt / tau), ease = (a, x, tau) => a + (x - a) * (1 - Math.exp(-dt / tau));
     this.kick = fade(this.kick, .13); this.glow = fade(this.glow, .15); this.snare = fade(this.snare, .11); this.hat = fade(this.hat, .06);
     this.drop = fade(this.drop, 1.1); this.rush = Math.max(0, this.rush - dt / 12);
-    const at = now - Math.max(0, delay), S = this.spec; let peak = null, last = null;
+    const at = now - Math.max(0, delay), S = this.spec; let peak = null, last = null; if (!this.silent && this.lastFrame && now - this.lastFrame > .09) { this.bass = fade(this.bass, .12); this.mid = fade(this.mid, .12); this.treb = fade(this.treb, .12); }   // the feed stalled: let go, don't freeze
     while (this.frames.length && this.frames[0].t <= at) { last = this.frames.shift(); peak ??= new Float32Array(64); for (let i = 0; i < 64; i++) peak[i] = Math.max(peak[i], last.spec[i]); }
     for (let i = 0; i < 64; i++) S[i] = Math.max(peak ? peak[i] : 0, S[i] * Math.exp(-dt * (peak ? 11 : 3)));
-    if (last) { this.bass = ease(this.bass, last.bass, last.bass > this.bass ? .012 : .07); this.mid = ease(this.mid, last.mid, .04); this.treb = ease(this.treb, last.treb, .03); this.level = ease(this.level, last.level, .15); this.tension = last.tension; this.silent = last.silent; }
+    if (last) { this.lastFrame = now; this.bass = ease(this.bass, last.bass, last.bass > this.bass ? .012 : .07); this.mid = ease(this.mid, last.mid, .04); this.treb = ease(this.treb, last.treb, .03); this.level = ease(this.level, last.level, .15); this.tension = last.tension; this.silent = last.silent; }
 
-    const T = this.engine.tempo, lead = Math.min(.14, Math.max(0, -delay));
+    const T = this.engine.tempo, lead = Math.min(.32, Math.max(0, -delay));
     for (const name of ['kick', 'snare']) {                              // running late: lead with the pattern
       const P = this.plan[name], power = P.look(now, lead, T, this.silent); if (!power) continue;
       this.strike(name, power); if (name === 'kick') this.lastKick = now;
@@ -913,14 +914,15 @@ class Stage {
 }
 
 /* Tapping along: finds the one delay that best lines the taps up with what the app heard. */
-function matchTaps(taps, onsets, guess){
-  let best = null, score = -1;
-  for (let d = -.15; d <= .65; d += .005) {
-    let s = 0; for (const t of taps) { let m = 0; for (const o of onsets) { const x = t - d - o.t; if (x < .12 && x > -.12) m = Math.max(m, o.power ** 2 * Math.exp(-((x / .035) ** 2))); } s += m; }
-    s = s / taps.length - Math.abs(d - guess) * .3; if (s > score) { score = s; best = d; }
-  }
-  const near = taps.map(t => onsets.map(o => t - o.t - best).reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a, 9)).filter(x => Math.abs(x) < .09).sort((a, b) => a - b);
-  return near.length >= taps.length * .6 ? best + near[near.length >> 1] : null;
+function matchTaps(taps, onsets, guess, all){
+  const fit = d => { let s = 0; for (const t of taps) { let m = 0; for (const o of onsets) { const x = t - d - o.t; if (x < .12 && x > -.12) m = Math.max(m, o.power ** 2 * Math.exp(-((x / .035) ** 2))); } s += m; } return s / taps.length; };
+  const at = []; for (let d = -.35; d <= .65; d += .005) at.push({ d, raw: fit(d) });
+  // Music repeats, so several delays can fit. Collect every good one, the most likely first.
+  const peaks = at.filter((p, i) => p.raw > .2 && at.slice(Math.max(0, i - 12), i + 13).every(q => q.raw <= p.raw)).map(p => {
+    const near = taps.map(t => onsets.map(o => t - o.t - p.d).reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a, 9)).filter(x => Math.abs(x) < .09).sort((a, b) => a - b);
+    return { d: p.d + (near[near.length >> 1] || 0), hits: near.length, score: p.raw - Math.abs(p.d - guess) * .8 };
+  }).filter(p => p.hits >= taps.length * .6).sort((a, b) => b.score - a.score).filter((p, i, L) => L.findIndex(q => Math.abs(q.d - p.d) < .06) === i);
+  return all ? peaks.map(p => p.d) : peaks.length ? peaks[0].d : null;
 }
 </script>
 
@@ -1204,14 +1206,14 @@ const view = {
   row: 0, rowT: 0, spin: 1, twist: 0, speed: .3, punch: 0, lastShock: 9, dropPal: 0, pixels: 500000, avg: 16
 };
 try { if (sessionStorage.getItem('sv-gentle')) view.pixels = 60000; } catch {}   // the graphics chip gave up last time
-try { const q = JSON.parse(store.get('quality') || '{}'); for (const s of SCENES) if (q[s.id]?.length === 2 && q[s.id][0] >= 50000) s.budget = q[s.id]; if (SCENES[0].budget && view.pixels > 60000) view.pixels = SCENES[0].budget[0]; } catch {}
+try { const q = JSON.parse(store.get('quality-2') || '{}'); for (const s of SCENES) if (q[s.id]?.length === 2 && q[s.id][0] >= 50000) s.budget = q[s.id]; if (SCENES[0].budget && view.pixels > 60000) view.pixels = SCENES[0].budget[0]; } catch {}
 const rowBuf = new Uint8Array(BANDS);
 function shock(){ view.lastShock = 0; view.shocks[view.shockI] = 0; view.shockI = (view.shockI + 1) % 4; }
 
 /* Each scene starts its journey from the beginning and keeps the resolution it proved it can run at. */
 function arrive(){
   const v = view, old = SCENES[v.scene], s = SCENES[v.scene = v.want];
-  old.budget = [v.pixels, pace.half]; [v.pixels, pace.half] = s.budget ?? [clamp(v.pixels, 50000, 700000), pace.half && v.pixels < LOW]; pace.gpu = pace.late = pace.seen = pace.since = pace.wait = 0; pace.ceiling = HIGH;
+  old.budget = [v.pixels, pace.half]; [v.pixels, pace.half] = s.budget ?? [clamp(v.pixels, 50000, 900000), pace.half && v.pixels < LOW]; pace.gpu = pace.late = pace.seen = pace.since = pace.wait = 0; pace.ceiling = HIGH;
   v.flow = 5; captionFor(s);
 }
 /* A line of plain text that puts a size on what you are looking at. */
@@ -1229,7 +1231,7 @@ function caption(){
     on = i < 4 || f < .3 || f > .6 ? 1 : 0;
     if (on) { const t = spanText(10 ** (i < 4 ? SPAN[i] + (SPAN[i + 1] - SPAN[i]) * f : f > .5 ? SPAN[0] - (1 - f) * 1.28 : SPAN[4])) + ' across'; if (el.textContent !== t) el.textContent = t; }
   } else if (s.id === 's-web') on = view.sceneAge > 1.5 && view.sceneAge < 9 ? 1 : 0;
-  if (!audio.kind || view.warp > .3) on = 0;
+  if (!audio.kind || view.warp > .3 || probe.on) on = 0;
   if (el.style.opacity !== String(on)) el.style.opacity = on;
 }
 
@@ -1306,7 +1308,7 @@ function blur(from, to, dx, dy, cut){
 }
 function draw(){
   sceneProgram(SCENES[view.scene]);                      // may draw to its own targets, so it goes first
-  const v = view, dpr = Math.min(devicePixelRatio || 1, v.pixels > 200000 ? 2 : v.pixels > 110000 ? 1.5 : 1);   // the final pass shrinks on slow phones too
+  const v = view, dpr = Math.min(devicePixelRatio || 1, v.pixels > 900000 ? 3 : v.pixels > 200000 ? 2 : v.pixels > 110000 ? 1.5 : 1);   // the final pass shrinks on slow phones too
   const W = Math.max(2, Math.round(innerWidth * dpr)), H = Math.max(2, Math.round(innerHeight * dpr));
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   const k = Math.min(1, Math.sqrt(v.pixels / (W * H))), w = Math.max(2, Math.round(W * k)), h = Math.max(2, Math.round(H * k));
@@ -1337,7 +1339,7 @@ function draw(){
 /* Pacing. An even rhythm matters more than a high number, so frames are shown on a fixed beat: every refresh on
    a 60 Hz screen, every second one at 120. Resolution is set from how long the graphics chip really takes, with room
    to spare. A scene that can't stay sharp at 60 a second runs at a steady 30 instead of turning to mush. */
-const LOW = 230000, HIGH = 1700000;
+const LOW = 230000, HIGH = 2000000;
 const pace = { hz: 60, gaps: [], every: 1, half: false, count: 0, gpu: 0, late: 0, seen: 0, since: 0, timer: gl.getExtension('EXT_disjoint_timer_query_webgl2'), asked: [] };
 function clockIn(){
   const P = pace, q = P.timer && P.asked.length < 4 ? gl.createQuery() : null; if (q) { gl.beginQuery(P.timer.TIME_ELAPSED_EXT, q); P.asked.push(q); } return q;
@@ -1353,7 +1355,7 @@ function refresh(gap){                                   // learn the screen's o
 }
 const beatMs = () => 1000 / pace.hz * pace.every * (pace.half ? 2 : 1);
 function setPixels(x){ view.pixels = Math.round(clamp(x, 50000, HIGH)); pace.gpu = 0; pace.late = pace.seen = 0; pace.since = 0; remember(); }
-function remember(){ const s = SCENES[view.scene]; s.budget = [view.pixels, pace.half]; try { store.set('quality', JSON.stringify(Object.fromEntries(SCENES.filter(s => s.budget).map(s => [s.id, s.budget])))); } catch {} }
+function remember(){ const s = SCENES[view.scene]; s.budget = [view.pixels, pace.half]; try { store.set('quality-2', JSON.stringify(Object.fromEntries(SCENES.filter(s => s.budget).map(s => [s.id, s.budget])))); } catch {} }
 function tune(ms){
   const v = view, P = pace, room = beatMs(); if (v.warp > 0 || ms > 1000) return;
   v.avg += (Math.min(ms, 250) - v.avg) * .06; P.since += ms; P.seen++; if (ms > room * 1.45) P.late++;
@@ -1361,13 +1363,14 @@ function tune(ms){
   const missed = P.late / P.seen, slow = P.gpu ? P.gpu > room * .8 : missed > .12, awful = missed > .5;
   if (slow || awful) {
     const k = clamp(P.gpu ? room * .58 / P.gpu : .7, .45, .85), next = v.pixels * k; P.ceiling = v.pixels * (P.gpu ? .9 : .8); P.wait = 0;
-    if (next < LOW && !P.half) { P.half = true; setPixels(Math.max(LOW, next * 1.7)); } else setPixels(next);
+    if (next < LOW && !P.half) { P.half = true; P.fell = performance.now(); setPixels(Math.max(LOW, next * 1.7)); } else setPixels(next);
     return;
   }
   if (P.since < 2600) return;
   P.wait = (P.wait || 0) + P.since; if (P.wait > (P.gpu ? 45000 : 120000)) P.ceiling = HIGH;          // conditions change: try again now and then
   const spare = P.gpu ? P.gpu < room * .42 : missed < .02, top = Math.min(P.ceiling || HIGH, HIGH);
-  if (spare && P.half && P.gpu && P.gpu * 1.15 < room * .29) { P.half = false; setPixels(v.pixels); }
+  // Back to 60: by the graphics clock if there is one, otherwise by trying it once there is clear headroom.
+  if (spare && P.half && (P.gpu ? P.gpu * 1.15 < room * .29 : v.pixels > LOW * 1.9 && performance.now() - (P.fell ?? -1e9) > 60000)) { P.half = false; setPixels(v.pixels); }
   else if (spare && v.pixels * 1.1 < top) setPixels(Math.min(top, v.pixels * (P.gpu ? clamp(room * .55 / P.gpu, 1.1, 1.5) : 1.2)));
   P.late = P.seen = 0; P.since = 0;
 }
@@ -1411,7 +1414,7 @@ const release = e => {
   shock(); if (bar.classList.contains('off')) showBar(); else bar.classList.add('off');
 };
 canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
-for (const e of ['pointerdown', 'input']) bar.addEventListener(e, () => showBar(guided ? 1e9 : 7000));
+for (const e of ['pointerdown', 'input']) bar.addEventListener(e, () => showBar(guided || !$('syncask').hidden ? 1e9 : 7000));
 
 let wake;
 const keepAwake = async () => { try { wake = await navigator.wakeLock?.request('screen'); } catch {} };
@@ -1470,7 +1473,7 @@ function checkup(ms){
   const P = probe, a = audio, E = a.stage.engine, now = a.clock(); if (!P.on) return;
   P.t += ms; if (P.i < SCENES.length && P.t > 2500) { P.n++; P.sum = (P.sum || 0) + ms; if (ms > beatMs() * 1.45) P.late++; }
   if (P.i < SCENES.length && P.t > 6500) {
-    P.rows[P.i] = { fps: Math.round(1000 * P.n / P.sum), late: Math.round(100 * P.late / P.n), px: Math.round(Math.sqrt(view.pixels / (innerWidth * innerHeight * Math.min(devicePixelRatio, 2) ** 2)) * 100), gpu: pace.gpu };
+    P.rows[P.i] = { fps: Math.round(1000 * P.n / P.sum), late: Math.round(100 * P.late / P.n), px: Math.round(Math.sqrt(view.pixels / (innerWidth * innerHeight * devicePixelRatio ** 2)) * 100), gpu: pace.gpu };
     P.i++; P.t = P.n = P.late = P.sum = 0; if (P.i < SCENES.length) jump(P.i); else jump(P.back[0]);
   }
   P.line.push({ t: now, bass: a.bass, kick: a.hits.kick, snare: a.hits.snare, drop: a.hits.drop }); while (P.line.length && now - P.line[0].t > 8) P.line.shift();
@@ -1483,8 +1486,8 @@ function checkup(ms){
   const how = { direct: 'Direct', capture: 'Backup listening', mic: 'Microphone', file: 'Song file', demo: 'Built-in track', tab: 'Shared tab' }[a.kind] || 'Not started';
   const info = [['Phone', about.phone ? `${about.phone}, Android ${about.android}, app ${about.app}` : navigator.userAgent.replace(/.*\((.*?)\).*/, '$1').slice(0, 60)],
     ['Screen', `${about.hz || pace.hz} Hz, ${Math.round(innerWidth * devicePixelRatio)} × ${Math.round(innerHeight * devicePixelRatio)}${about.heat ? ', ' + about.heat : ''}`],
-    ['Listening', `${how}${about.sound && a.fromApp() ? ` ${about.sound.replace(/^(direct|backup)/, '')}` : ''}${about.volume ? ', volume ' + about.volume : ''}`],
-    ['Hearing', a.level > .03 ? `Yes, level ${Math.round(a.level * 100)}%` : 'Nothing right now'],
+    ['Listening', `${how}${about.sound && a.fromApp() ? ` ${about.sound.replace(/^(direct|backup),? ?/, '').replace(/, repeats \d+/, '')}` : ''}${about.volume ? ', volume ' + about.volume : ''}`],
+    ['Hearing', a.level > .03 ? `Yes, level ${Math.round(a.level * 100)}%` : 'Nothing right now'], ['Sound feed', feedText(a, about, now)],
     ['Plays through', `${a.route.name}, reports ${phone ? a.route.latency : Math.round(a.known() * 1000)} ms`], ['Sync', synced === null ? (a.route.bluetooth ? 'Not set. Tap Sync to line it up' : 'Not adjusted') : `Adjusted by ${synced} ms`],
     ['Beats', `${beats} in 8 s, ${T.sure > .5 ? Math.round(60 / T.period) + ' BPM' : 'no steady tempo'}`]];
   P.info = info; fill($('checkinfo'), info);
@@ -1494,6 +1497,11 @@ function checkup(ms){
   $('checksay').textContent = P.i < SCENES.length ? `Testing scene ${P.i + 1} of ${SCENES.length}. Keep your music playing, this takes about 45 seconds.`
     : !a.kind ? 'Pictures tested. Start your music and run this again to check the sound too.'
     : a.level < .03 ? "Done, but I can't hear any music. Try another way of listening." : slow.length ? `Done. Not smooth: ${slow.map(s => s.name).join(', ')}.` : soft.length ? `Done. Smooth, but soft: ${soft.map(s => s.name).join(', ')}.` : 'Done. Everything looks healthy. A screenshot of this page shows it all.';
+}
+function feedText(a, about, now){
+  const P = probe, G = a.stage, n = G.count || 0, rep = +(about.sound?.match(/repeats (\d+)/)?.[1] || 0);
+  if (!P.feed || now - P.feed.t > 8 || P.feed.G !== G) { P.feedWas = P.feed?.G === G ? { rate: (n - P.feed.n) / (now - P.feed.t), rep: rep - P.feed.rep, gap: G.gap } : null; P.feed = { t: now, n, rep, G }; G.gap = 0; }
+  const w = P.feedWas; return w ? `${Math.round(w.rate)} readings a second, longest gap ${Math.round((w.gap || 0) * 1000)} ms${a.kind === 'direct' ? `, ${Math.max(0, w.rep)} repeats` : ''}` : 'measuring';
 }
 function fill(table, rows){
   rows.forEach((r, i) => { const tr = table.rows[i] || table.insertRow(); r.forEach((v, j) => { const td = tr.cells[j] || tr.insertCell(); if (td.textContent !== String(v)) td.textContent = v; }); });
@@ -1508,7 +1516,14 @@ $('source').onclick = () => { start.classList.remove('gone'); bar.classList.add(
 $('sens').value = audio.sens; $('sens').oninput = e => { audio.sens = +e.target.value; store.set('sens', audio.sens); };
 press('calm', view.calm); $('name').textContent = SCENES[0].name;
 /* Sync: tap along, or nudge by hand. Remembered for each speaker or pair of headphones. */
-let taps = [], guided = false, wantGuide = false;
+let taps = [], guided = false, wantGuide = false, choices = [];
+/* Several delays can fit the same taps, and only the listener knows which one is right. So show it and ask. */
+function askSync(){ $('syncask').hidden = false; $('tapbeat').textContent = 'Does this flash match the beat you hear?'; showBar(guided ? 1e9 : 30000); }
+$('syncyes').onclick = () => { $('syncask').hidden = true; $('tapbeat').textContent = 'Synced. Tap again any time'; toast(`Synced to ${audio.route.name}. This is remembered for next time.`); if (guided) closeGuide(); };
+$('syncno').onclick = () => {
+  choices.shift(); if (choices.length) { setOffset((choices[0] - audio.known()) * 1000); askSync(); return; }
+  $('syncask').hidden = true; setOffset(0); taps = []; $('tapbeat').textContent = "Let's try again. Tap on each beat you hear";
+};
 /* Bluetooth is always late, and the phone often doesn't know by how much. So the first time a pair is used,
    ask for the tap-along as soon as there is a beat to tap to. */
 function maybeGuide(){
@@ -1518,7 +1533,7 @@ function maybeGuide(){
   $('guidetext').textContent = `${audio.route.name} plays sound a little late, so the visuals run ahead of the music. Tap along with the beat you hear, and they'll line up. You only do this once.`;
   bar.classList.add('guided'); $('guide').hidden = $('synclater').hidden = false; $('syncbox').hidden = false; $('tapbeat').textContent = 'Tap here on each beat you hear'; taps = []; showOffset(); showBar(1e9);
 }
-function closeGuide(){ guided = false; bar.classList.remove('guided'); $('guide').hidden = $('synclater').hidden = $('syncbox').hidden = true; $('sync').setAttribute('aria-expanded', false); bar.classList.add('off'); barUntil = 0; }
+function closeGuide(){ guided = false; bar.classList.remove('guided'); $('guide').hidden = $('synclater').hidden = $('syncbox').hidden = $('syncask').hidden = true; $('sync').setAttribute('aria-expanded', false); bar.classList.add('off'); barUntil = 0; }
 $('synclater').onclick = () => { closeGuide(); toast('You can do this any time: tap the screen, then Sync.'); };
 function showOffset(){
   const ms = Math.round(audio.offset() * 1000); $('offset').value = ms; $('offsetval').textContent = (ms > 0 ? '+' : '') + ms + ' ms';
@@ -1532,11 +1547,11 @@ $('sync').onclick = () => { const off = $('syncbox').hidden = !$('syncbox').hidd
 $('offset').oninput = e => setOffset(+e.target.value);
 $('tapbeat').addEventListener('pointerdown', e => {
   e.preventDefault(); e.stopPropagation(); showBar(guided ? 1e9 : 20000); const t = audio.clock() - Math.max(0, performance.now() - e.timeStamp) / 1000;
-  if (taps.length && t - taps[taps.length - 1] > 2.5) taps = [];
+  if (!$('syncask').hidden) { $('syncask').hidden = true; taps = []; } if (taps.length && t - taps[taps.length - 1] > 2.5) taps = [];
   taps.push(t); if (taps.length < 8) { $('tapbeat').textContent = `Keep going: ${8 - taps.length} more`; return; }
-  const d = matchTaps(taps.slice(-12), audio.stage.onsets, audio.known() + (audio.route.bluetooth && audio.kind === 'direct' ? .15 : 0));
-  if (d === null) $('tapbeat').textContent = 'Not lined up yet. Keep tapping with the drum';
-  else { setOffset((d - audio.known()) * 1000); $('tapbeat').textContent = 'Synced. Tap again any time'; taps = []; if (guided) { closeGuide(); toast(`Synced to ${audio.route.name}. This is remembered for next time.`); } }
+  const d = matchTaps(taps.slice(-12), audio.stage.onsets, audio.known() + (audio.route.bluetooth && audio.kind === 'direct' ? .08 : 0), true);
+  if (!d.length) { $('tapbeat').textContent = 'Not lined up yet. Keep tapping with the drum'; return; }
+  taps = []; choices = d; setOffset((d[0] - audio.known()) * 1000); askSync();
 });
 function syncPanel(){
   if ($('syncbox').hidden || bar.classList.contains('off')) return;
@@ -1553,13 +1568,18 @@ addEventListener('keydown', e => {
 sceneProgram(SCENES[0]); if (SCENES[0].budget) pace.half = SCENES[0].budget[1];
 /* First run on a new phone: time a small picture and pick a resolution to match, rather than guess high and choke. */
 if (!SCENES[0].budget && view.pixels > 60000) {
-  const px = new Uint8Array(4), test = target(); let ms = 1e9; size(test, 160, 160);
-  for (let i = 0; i < 4 && (i < 2 || ms < 60); i++) {
-    const t = performance.now(); gl.bindFramebuffer(gl.FRAMEBUFFER, test.fbo); gl.viewport(0, 0, 160, 160); common(SCENES[0].prog, 160, 160); gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, HDR ? gl.FLOAT : gl.UNSIGNED_BYTE, HDR ? new Float32Array(4) : px); if (i) ms = Math.min(ms, performance.now() - t);
-  }
+  // Two sizes, so the fixed cost of asking cancels out and only the cost of drawing is left.
+  const px = HDR ? new Float32Array(4) : new Uint8Array(4), test = target(), time = n => {
+    let best = 1e9; size(test, n, n);
+    for (let i = 0; i < 4 && (i < 2 || best < 60); i++) {
+      const t = performance.now(); gl.bindFramebuffer(gl.FRAMEBUFFER, test.fbo); gl.viewport(0, 0, n, n); common(SCENES[0].prog, n, n); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, HDR ? gl.FLOAT : gl.UNSIGNED_BYTE, px); if (i) best = Math.min(best, performance.now() - t);
+    }
+    return best;
+  };
+  const small = time(80), ms = small > 40 ? small * 4 : Math.max(.2, time(180) - small);          // for 26,000 pixels
   gl.deleteFramebuffer(test.fbo); gl.deleteTexture(test.tex);
-  view.pixels = Math.round(clamp(25600 * 9 / Math.max(.3, ms - .3), 50000, 700000)); if (view.pixels < 130000) { pace.half = true; view.pixels = Math.min(130000, view.pixels * 1.7); }
+  view.pixels = Math.round(clamp(26000 * 9 / ms, 50000, 900000)); if (view.pixels < 100000) { pace.half = true; view.pixels = Math.min(130000, view.pixels * 1.7); }
 }
 function warmUp(){
   const near = SCENES.map((_, i) => SCENES[(view.want + i) % SCENES.length]), busy = near.find(s => s.begun), next = near.find(s => !s.prog);

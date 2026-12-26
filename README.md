@@ -34,7 +34,7 @@ Android puts all three behind the microphone permission. Sound is analyzed on th
 
 ## Look and feel
 
-The controls are glass: the visualizer draws each panel itself, frosting and bending the live scene behind it, so there is no page-level blur slowing the picture down. Buttons press in, light up under your finger and give a small tick if touch feedback is on. Turn the phone on its side and the panels move to the right while the scene slides over to stay in view.
+The controls are drops of clear glass drawn by the visualizer itself: each one bends the live scene at its edge, swells under your finger and runs into its neighbours, and its highlights move as you tilt the phone. They cost nothing while hidden. Presses give a small tick if touch feedback is on. Turn the phone on its side and the panels move to the right while the scene slides over to stay in view.
 
 The lettering is [Oxanium](https://github.com/sevmeyer/oxanium), under the SIL Open Font License (`fonts/OFL-Oxanium.txt`).
 

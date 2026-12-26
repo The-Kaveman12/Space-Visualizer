@@ -41,7 +41,7 @@ adb exec-out screencap -p > smoke/1-start.png
 # Software rendering is slow, so give each tap on "Listen to my music" time to land.
 # The button sits a fixed distance above the bottom edge.
 H=$(adb shell dumpsys window displays | grep -oE 'cur=[0-9]+x[0-9]+' | sed -n '1s/.*x//p')
-Y=$((H - 630)); echo "Screen height $H, tapping at $Y"
+Y=$((H - 643)); echo "Screen height $H, tapping at $Y"
 adb shell dumpsys window windows | grep -E '^ *Window #' | head -12 || true
 adb shell uiautomator dump /sdcard/ui.xml || true
 BOUNDS=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE 'text="Listen to my music"[^>]*bounds="[^"]*"' | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
@@ -66,8 +66,8 @@ button() {   # text, then a fallback height in pixels
 }
 for _ in 1 2 3; do
   sleep 12                                         # let the controls hide themselves, so the next tap shows them
-  adb shell input tap 540 500; sleep 2; adb shell input tap 540 $((H - 418)); sleep 3      # Sync
-  adb shell input tap 540 $((H - 122)); sleep 3; adb shell input tap 540 $((H / 2 + 97))      # Set up with clicks, Play the clicks
+  adb shell input tap 540 500; sleep 2; adb shell input tap 540 $((H - 395)); sleep 3      # Sync
+  adb shell input tap 540 $((H - 96)); sleep 3; adb shell input tap 540 $((H / 2 + 94))      # Set up with clicks, Play the clicks
   wait_for "clicks started" 6 && break
   button "Close" 500                               # a tap landed late and opened the check page
 done

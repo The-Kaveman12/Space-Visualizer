@@ -3,12 +3,15 @@
 set -Eeuo pipefail
 adb() { echo "+ $*" | cut -c1-90 >> smoke/steps.txt; timeout 100 "$(type -P adb)" "$@"; }      # never hang on a dead emulator
 mkdir -p smoke; exec 3>&1
+gone() { [ -n "${EMU:-}" ] && ! kill -0 "$EMU" 2>/dev/null; }
+check() { if gone; then stopped "${BASH_LINENO[0]}" "the emulator is gone"; fi; }      # start over at once instead of waiting for a dead emulator
 stopped() {
+  [ "$BASH_SUBSHELL" = 0 ] || exit 1               # inside $(...): let the script itself deal with it, once
   exec >&3 2>&1                                    # the failing command may have been writing to a file
   echo "::error::Stopped at line $1: $2"; trap - ERR; set +e; sleep 25          # a crashing emulator takes a while to be gone
-  if [ -n "${EMU:-}" ] && ! kill -0 "$EMU" 2>/dev/null && [ -z "${RETRIED:-}" ]; then
-    echo "::warning::The emulator itself crashed, which is not the app's doing. Starting over once."
-    "$(type -P adb)" kill-server; sleep 5; RETRIED=1 exec bash "$0" "$APK"
+  if gone && [ "${CRASHES:-0}" -lt 3 ]; then       # its software graphics crash now and then. The app must still pass one whole run.
+    export CRASHES=$((${CRASHES:-0} + 1)); echo "::warning::The emulator itself crashed ($CRASHES so far). Starting over."
+    "$(type -P adb)" kill-server; sleep 5; exec bash "$0" "$APK"
   fi
   echo "--- last steps"; tail -4 smoke/steps.txt; echo "--- phone log"; timeout 20 "$(type -P adb)" logcat -d 2>/dev/null | grep -E "SpaceVisualizer|ANR|Watchdog|FATAL|audioserver" | tail -25 | cut -c1-240
   pgrep -fa 'qemu|emulator' | cut -c1-120; free -m | head -2; sudo dmesg | grep -i -E 'killed|oom|segfault|qemu' | tail -5; echo "--- emulator log"; grep -v -i 'unknown opcode' smoke/emulator.txt | tail -25 | cut -c1-240
@@ -37,10 +40,10 @@ adb shell am start -W -n $PKG/.MainActivity
 app_log() { adb logcat -d -s SpaceVisualizer:V AndroidRuntime:E chromium:I; }
 open_app() {   # starts the app afresh and waits until its graphics run
   local before; adb shell am force-stop $PKG; sleep 3; before=$(app_log | grep -c "note: ready" || true); adb shell am start -W -n $PKG/.MainActivity
-  for _ in $(seq 60); do [ "$(app_log | grep -c "note: ready" || true)" -gt "$before" ] && break; sleep 3; done; sleep 15
+  for _ in $(seq 60); do check; [ "$(app_log | grep -c "note: ready" || true)" -gt "$before" ] && break; sleep 3; done; sleep 15
 }
 stalled() { adb shell dumpsys window | grep mCurrentFocus | grep -q "Not Responding" || ! adb shell pidof $PKG > /dev/null; }
-wait_for() { for _ in $(seq "$2"); do app_log | grep -q "$1" && return 0; sleep 3; done; return 1; }
+wait_for() { for _ in $(seq "$2"); do check; app_log | grep -q "$1" && return 0; sleep 3; done; return 1; }
 
 wait_for "page ready" 30 || echo "The page did not finish loading"
 wait_for "note: ready" 60 || echo "The graphics were not ready in time"
@@ -57,6 +60,7 @@ echo "Button found at: ${BOUNDS:-unknown}"
 if [ -n "$BOUNDS" ]; then read -r _ T _ B <<< "$BOUNDS"; Y=$(((T + B) / 2)); fi
 # An overloaded emulator can stall the app or close it. Give it one fresh start. A real freeze happens again and fails the test.
 for TRY in 1 2; do
+  check
   if stalled; then echo "::warning::The app was stalled or closed. Opening it again."; open_app; fi
   for _ in 1 2 3 4; do adb shell input tap 540 $Y; wait_for "direct listening started" 7 && break 2; stalled && break; done
   [ $TRY = 1 ] && { echo "::warning::Listening did not start. Opening the app again."; open_app; }
@@ -65,8 +69,8 @@ done
 SONG=$(adb shell 'ls /product/media/audio/ringtones/*.ogg /system/media/audio/ringtones/*.ogg 2>/dev/null' | tr -d '\r' | head -1 || true)
 echo "Playing: $SONG"
 adb shell "timeout 12 stagefright -a -o '$SONG'; echo player exit \$?" 2>&1 | tail -5 || true
-if ! app_log | grep -q "hearing audio"; then echo "Nothing heard yet, playing it again"; adb shell "timeout 14 stagefright -a -o '$SONG'; echo player exit \$?" 2>&1 | tail -3 || true; fi
-if app_log | grep -q "hearing audio"; then echo "Direct listening heard another program."; else echo "::warning::Direct listening heard nothing"; fi
+check; if ! app_log | grep -q "hearing audio"; then echo "Nothing heard yet, playing it again"; adb shell "timeout 14 stagefright -a -o '$SONG'; echo player exit \$?" 2>&1 | tail -3 || true; fi
+check; if app_log | grep -q "hearing audio"; then echo "Direct listening heard another program."; else echo "::warning::Direct listening heard nothing"; fi
 adb exec-out screencap -p > smoke/2-listening.png
 # Setting up a device with clicks: open Sync, choose clicks, and check that listening hears them.
 button() {   # text, then a fallback height in pixels
@@ -75,6 +79,7 @@ button() {   # text, then a fallback height in pixels
   if [ -n "$b" ]; then read -r l t r m <<< "$b"; echo "$1 at $b"; adb shell input tap $(((l + r) / 2)) $(((t + m) / 2)); else echo "$1 guessed at $2"; adb shell input tap 540 "$2"; fi
 }
 for _ in 1 2 3; do
+  check
   sleep 12                                         # let the controls hide themselves, so the next tap shows them
   adb shell input tap 540 500; sleep 2; adb shell input tap 540 $((H - 244)); sleep 3      # Sync, in the row above Check my phone
   adb shell input tap 540 $((H - 96)); sleep 3; adb shell input tap 540 $((H / 2 + 94))      # Set up with clicks, Play the clicks

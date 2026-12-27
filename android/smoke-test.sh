@@ -25,7 +25,8 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p smoke "$ANDROID_AVD_HOME"
 sudo chmod 666 /dev/kvm
 yes | sdkmanager --install "$IMG" emulator platform-tools > /dev/null || true
 echo no | avdmanager create avd -n phone -k "$IMG" --force
-emulator -avd phone -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 > smoke/emulator.txt 2>&1 &
+# swangle, not swiftshader_indirect: that one crashes inside the emulator itself after a minute of heavy drawing (6 of 6 starts, against 0 of 6)
+emulator -avd phone -no-window -no-snapshot -no-boot-anim -gpu swangle_indirect -memory 3072 > smoke/emulator.txt 2>&1 &
 EMU=$!
 timeout 420 "$(type -P adb)" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 adb shell wm size 1080x2400; adb shell wm density 420; sleep 10

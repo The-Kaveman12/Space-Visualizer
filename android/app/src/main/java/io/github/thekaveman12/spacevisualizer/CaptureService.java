@@ -83,7 +83,7 @@ public final class CaptureService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, CaptureService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, "listening").setSmallIcon(R.drawable.icon_front)
-            .setContentTitle("Listening to your music").setContentText("Sound only. Nothing is saved.")
+            .setContentTitle("Listening to your music").setContentText("Sound only. It is never recorded.")
             .setContentIntent(open).addAction(new Notification.Action.Builder(null, "Stop", stop).build()).setOngoing(true).build();
     }
 

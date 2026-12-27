@@ -2213,7 +2213,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && au
 
 async function begin(fn, msg){
   try { await fn(); } catch (e) {
-    const m = { denied: 'Permission is needed to hear your music. Nothing is recorded or saved.',
+    const m = { denied: 'Permission is needed to hear your music. No sound is ever recorded or saved.',
       'direct-unsupported': "This phone doesn't allow direct listening. Try Backup listening instead.",
       'capture-unsupported': "Backup listening didn't start. Try the microphone instead.",
       old: 'Backup listening needs Android 10 or later. Try the microphone instead.',
@@ -2365,7 +2365,7 @@ async function playClicks(){
   buttons([]); $('setupsay').textContent = 'Getting ready.';
   try { if (!audio.fromApp()) await audio.fromPhone('direct'); if (!phone.clicks(true)) throw new Error('busy'); }
   catch (e) {
-    $('setupsay').textContent = e.message === 'denied' ? 'The app needs permission to hear your phone\'s sound. Nothing is recorded or saved.' : e.message === 'busy' ? 'Another app is using the sound, such as a call. Try again when it ends.' : "This phone doesn't allow direct listening, so clicks won't work. You can still use Sync during a song.";
+    $('setupsay').textContent = e.message === 'denied' ? 'The app needs permission to hear your phone\'s sound. No sound is ever recorded or saved.' : e.message === 'busy' ? 'Another app is using the sound, such as a call. Try again when it ends.' : "This phone doesn't allow direct listening, so clicks won't work. You can still use Sync during a song.";
     buttons([['Try again', playClicks, 'main'], ['Close', () => endSetup(), 'quiet']]); return;
   }
   if (!setup.on) { phone.clicks(false); return; }

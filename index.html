@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Space Visualizer</title>
-<meta name="claude:search" content="A full-screen space music visualizer. Seven real-time scenes (black hole, wormhole, an endless zoom from planet to universe, ringed planet, star, cosmic web, nebula) react to music from the microphone, a song file or a built-in synth track. Drag to look around, tap for controls. Dark, glowing, WebGL audio visualizer.">
+<meta name="claude:search" content="A full-screen space music visualizer. Seven real-time scenes (black hole, wormhole, an endless zoom from planet to universe, ringed planet, star, cosmic web, nebula) react to music from the microphone, a song file or a built-in synth track. tap for controls. Dark, glowing, WebGL audio visualizer.">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
@@ -195,7 +195,7 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
      hist(pitch, age) is how every scene turns sound into shape.
      ===================================================================== -->
 <script type="x-shader" id="common">
-uniform vec2 uRes, uLook; uniform float uOff;   // uOff: how far the centre has moved aside for a panel
+uniform vec2 uRes, uLook; uniform vec4 uShot; uniform float uOff;   // uLook, uShot: the camera's slow moves, see SHOTS. uOff: how far the centre has moved aside for a panel
 uniform float uTime, uFlow, uBass, uMid, uTreb, uLevel, uHead;
 uniform float uBeat, uGlow, uSnare, uHat;   // kick (movement), kick (light), snare, hi-hat: 1 on the hit, then fading
 uniform float uDrop, uRush, uTension;       // the drop itself, the high after it, the build-up before it
@@ -225,7 +225,7 @@ vec3 pal(float t){
 }
 
 void orbit(vec2 uv,float dist,float yaw,float pitch,float roll,float foc,out vec3 ro,out vec3 rd){
-  uv*=rot(roll+.010*uSway); yaw+=uLook.x+.022*uSway; pitch=clamp(pitch+uLook.y,-1.45,1.45);
+  uv=(uv+uShot.xy)*rot(roll+uShot.w+.010*uSway); dist*=uShot.z; yaw+=uLook.x+.022*uSway; pitch=clamp(pitch+uLook.y,-1.45,1.45);
   ro=dist*vec3(cos(pitch)*sin(yaw),sin(pitch),cos(pitch)*cos(yaw));
   vec3 f=-normalize(ro), r=normalize(cross(f,vec3(0,1,0))), u=cross(r,f);
   rd=normalize(f*foc+r*uv.x+u*uv.y);
@@ -279,7 +279,7 @@ vec3 scene(vec2 uv){
   orbit(uv,11.4-.35*uBeat-.7*uRush+1.*uTension,uTime*.045,.2+.1*sin(uTime*.07),.42+.12*sin(uTime*.05),1.42,ro,v);
   float far=dot(ro,v), in2=far*far-dot(ro,ro)+90.;            // empty space first: jump to where gravity matters
   if(in2<0.) return sky(v);
-  p=ro+v*(-far-sqrt(in2));
+  p=ro+v*max(0.,-far-sqrt(in2));
   vec3 L=cross(p,v), col=vec3(0); float h2=dot(L,L), T=1., near=99.; bool fell=false;
   for(int i=0;i<60;i++){
     float r2=dot(p,p), r=sqrt(r2);
@@ -347,7 +347,7 @@ float stars(float a,float z,float N,float len,float keep,float wa,float wz){    
 }
 vec3 scene(vec2 uv){
   float z0=uFlow*7.; vec3 ro=vec3(path(z0),z0), f=normalize(vec3(path(z0+13.),z0+13.)-ro), r=normalize(cross(vec3(0,1,0),f)), u=cross(f,r);
-  uv*=rot(dot(slope(z0+10.)-slope(z0),vec2(1.,0.))*-1.3+.03*uSway+.12*sin(uTime*.11));                      // lean into the bends
+  uv*=rot(dot(slope(z0+10.)-slope(z0),vec2(1.,0.))*-1.3+.03*uSway+.12*sin(uTime*.11)+uShot.w);                      // lean into the bends
   vec3 rd=normalize(f*(.80-.04*uBeat+.20*uTension-.22*uDrop)+r*uv.x+u*uv.y); rd.xz*=rot(uLook.x); rd.yz*=rot(uLook.y); float pix=2./min(uRes.x,uRes.y);
   for(int i=0;i<4;i++){ float g=uSnap[i], id=uSnapId[i]*TAU; lens[i]=vec4(cos(id),sin(id),8.+7.*fract(uSnapId[i]*7.),g<1.?.42*smoothstep(0.,.06,g)*(1.-g)*(1.-g):0.); }
   // ---- find the wall. In small steps: larger ones jump over sharp folds and tear the picture
@@ -832,9 +832,9 @@ void main(){
   float L=pow(dot(c,vec3(.25,.65,.1)),2.1); vec4 w=texture(uWas,cell); float d=L-w.r, dir=abs(d)>.10&&min(L,w.r)<.8?sign(d):0.;
   w.b*=exp(-uDt/.55); if(dir!=0.&&dir!=w.g) w.b+=1.;
   if(dir!=0.) w.g=dir; if(d*w.g>0.||w.g==0.) w.r=L;
-  float near=0.; for(int i=0;i<9;i++) near+=texture(uWas,cell+(vec2(i%3,i/3)-1.)*1.3/GUARD).a/9.;
+  float near=0., busy=w.b*.2; for(int i=0;i<9;i++){ vec4 b=texture(uWas,cell+(vec2(i%3,i/3)-1.)*1.5/GUARD); near+=b.a/9.; busy+=b.b*.8/9.; }          // smooth across cells, so the map never shows
   float area=0.; for(int i=0;i<64;i++) area+=smoothstep(2.7,3.5,texture(uWas,(vec2(i%8,i/8)+.5)/8.).b)/64.;          // a small flickering patch is fine, a large one is not
-  float want=smoothstep(2.2,3.4,w.b)*smoothstep(.15,.40,area); w.a=mix(near,want,1.-exp(-uDt/(want>near?.10:.7))); o=w;
+  float want=smoothstep(1.9,3.3,busy)*smoothstep(.15,.40,area); w.a=mix(near,want,1.-exp(-uDt/(want>near?.10:.7))); o=w;
 }
 </script>
 <script type="x-shader" id="post-f">
@@ -1487,11 +1487,11 @@ const view = {
   scene: 0, want: 0, warp: 0, warpDir: 0, paletteShift: +(store.get('palette') ?? 0),
   colors: PALETTES[0].map(c => [...c]), auto: true, sceneAge: 0, kal: 0, kalOn: false,
   calm: store.get('calm') === '1' || (store.get('calm') === null && matchMedia('(prefers-reduced-motion:reduce)').matches),
-  look: [0, 0], vel: [0, 0], idle: 9, time: 20, flow: 5, shocks: [1, 1, 1, 1], shockI: 0, snaps: [1, 1, 1, 1], snapI: 0, shockIds: [.1, .4, .6, .9], snapIds: [.2, .5, .7, .95], pick: 0, tune: [.5, 0, .5], sway: 0, phase: 0, lastSnap: 9,
+  look: [0, 0], shot: [0, 0, 1, 0], shotT: 0, time: 20, flow: 5, shocks: [1, 1, 1, 1], shockI: 0, snaps: [1, 1, 1, 1], snapI: 0, shockIds: [.1, .4, .6, .9], snapIds: [.2, .5, .7, .95], pick: 0, tune: [.5, 0, .5], sway: 0, phase: 0, lastSnap: 9,
   row: 0, rowT: 0, spin: 1, twist: 0, speed: .3, punch: 0, lastShock: 9, dropPal: 0, pixels: 500000, avg: 16
 };
 try { if (sessionStorage.getItem('sv-gentle')) view.pixels = 60000; } catch {}   // the graphics chip gave up last time
-try { const q = JSON.parse(store.get('quality-2') || '{}'); for (const s of SCENES) if (q[s.id]?.length === 2 && q[s.id][0] >= 50000) s.budget = q[s.id]; if (SCENES[0].budget && view.pixels > 60000) view.pixels = SCENES[0].budget[0]; } catch {}
+try { const q = JSON.parse(store.get('quality-3') || '{}'); for (const s of SCENES) if (q[s.id]?.length === 2 && q[s.id][0] >= 50000) { s.budget = q[s.id]; s.kept = [...s.budget]; } if (SCENES[0].budget && view.pixels > 60000) view.pixels = SCENES[0].budget[0]; } catch {}
 const rowBuf = new Uint8Array(BANDS);
 /* Every hit gets a place of its own. Steps of the golden ratio never land near the last one. */
 let places = Math.random(); const place = () => places = (places + .618034) % 1;
@@ -1512,11 +1512,30 @@ function swing(dt){
   v.hold = (v.hold || 0) + ((sure ? Math.min(1, audio.level * 2) : 0) - (v.hold || 0)) * (1 - Math.exp(-dt / 1.5)); v.sway = Math.sin(v.phase * Math.PI) * v.hold;
 }
 
+/* The camera. It is never steered: it glides through a loop of framings chosen for each scene, always moving, never stopping or cutting.
+   Each framing: turn, height, distance, subject's place across and up, tilt. Distance counts where the camera circles a subject. */
+const SHOTS = {
+  's-hole': [[0, 0, 1, 0, 0, 0], [.45, .30, .90, 0, .12, .10], [.80, .02, .78, .22, .02, -.22], [.35, -.19, .82, -.16, -.10, -.42], [-.25, .10, 1.10, 0, 0, -.15], [-.55, .48, .98, .06, -.06, .16]],
+  's-worm': [[0, 0, 1, 0, 0, 0], [.10, .07, 1, 0, 0, .30], [-.06, .11, 1, 0, 0, .75], [-.13, -.05, 1, 0, 0, .35], [.05, -.10, 1, 0, 0, -.25]],
+  's-zoom': [[0, 0, 1, 0, 0, 0], [.10, .08, 1, 0, 0, 0], [-.08, .12, 1, 0, 0, 0], [-.11, -.08, 1, 0, 0, 0], [.07, -.11, 1, 0, 0, 0]],
+  's-ring': [[0, 0, 1, 0, 0, 0], [.40, .26, .94, .05, .06, .12], [.75, -.12, .84, -.14, .04, .26], [.30, -.24, .92, .12, -.06, .06], [-.30, .12, 1.08, 0, 0, -.14], [-.55, .42, 1.0, 0, -.05, .05]],
+  's-star': [[0, 0, 1, 0, 0, 0], [.45, .20, .88, .12, .10, .14], [.70, -.12, .76, .26, -.08, .28], [.10, -.26, 1.02, -.08, .05, .05], [-.45, .10, 1.18, 0, 0, -.16], [-.60, .30, .84, -.22, .06, -.05]],
+  's-web':  [[0, 0, 1, 0, 0, 0], [.24, .10, 1, 0, 0, 0], [.10, .20, 1, 0, 0, 0], [-.22, .04, 1, 0, 0, 0], [-.12, -.16, 1, 0, 0, 0]],
+  's-neb':  [[0, 0, 1, 0, 0, 0], [.17, .08, 1, 0, 0, 0], [.05, -.10, 1, 0, 0, 0], [-.18, -.03, 1, 0, 0, 0], [-.08, .12, 1, 0, 0, 0]]
+};
+const GLIDE = 15;                                        // seconds from one framing to the next
+function film(dt){
+  const v = view, L = SHOTS[SCENES[v.scene].id], n = L.length; v.shotT += dt / GLIDE * (v.calm ? .6 : .85 + .3 * v.tune[2]);
+  const i = Math.floor(v.shotT), f = v.shotT - i, [a, b, c, d] = [-1, 0, 1, 2].map(k => L[((i + k) % n + n) % n]);
+  const at = b.map((_, k) => b[k] + .5 * f * (c[k] - a[k] + f * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + f * (3 * (b[k] - c[k]) + d[k] - a[k]))));      // one smooth curve through all framings
+  v.look[0] = at[0]; v.look[1] = at[1]; v.shot = [-at[3], -at[4], at[2], at[5]];
+}
+
 /* Each scene starts its journey from the beginning and keeps the resolution it proved it can run at. */
 function arrive(){
   const v = view, old = SCENES[v.scene], s = SCENES[v.scene = v.want];
-  old.budget = [v.pixels, pace.half]; [v.pixels, pace.half] = s.budget ?? [clamp(v.pixels, 50000, 900000), pace.half && v.pixels < LOW]; pace.gpu = pace.late = pace.seen = pace.since = pace.wait = 0; pace.ceiling = HIGH;
-  v.flow = 5; captionFor(s);
+  old.budget = [v.pixels, pace.half]; [v.pixels, pace.half] = s.budget ?? [clamp(v.pixels, 50000, 900000), pace.half && v.pixels < LOW]; pace.gpu = pace.late = pace.seen = pace.since = pace.still = pace.wait = pace.good = 0; pace.ceiling = HIGH;
+  v.flow = 5; v.shotT = 0; captionFor(s);
 }
 /* A line of plain text that puts a size on what you are looking at. */
 const SPAN = [7.2, 12.95, 17.98, 20.98, 26.94];           // log10 of the view's width in metres: planet, solar system, 100 light-years, galaxy, observable universe
@@ -1554,7 +1573,7 @@ const travelling = () => SCENES[view.scene].id === 's-zoom' && view.sceneAge < 1
 const sideways = matchMedia('(orientation:landscape) and (max-height:560px)');
 function step(dt){
   const v = view, a = audio; a.update(dt);
-  v.time += dt; v.sceneAge += dt; v.idle += dt; v.undrawn = (v.undrawn || 0) + dt;
+  v.time += dt; v.sceneAge += dt; v.undrawn = (v.undrawn || 0) + dt;
   // On its side, the phone shows panels on the right. The scene glides over so its heart stays in the open part.
   const open = sideways.matches && (!start.classList.contains('gone') ? start.querySelector('.go') : !bar.classList.contains('off') ? bar : null);
   v.off = (v.off || 0) + ((open ? open.offsetWidth / innerHeight : 0) - (v.off || 0)) * (1 - Math.exp(-dt * 7)); if (Math.abs(v.off) < .0005) v.off = 0;
@@ -1586,11 +1605,7 @@ function step(dt){
   const pal = PALETTES[(SCENES[v.scene].pal + v.paletteShift + v.dropPal) % PALETTES.length], k = 1 - Math.exp(-dt * (a.drop > .3 ? 14 : 3.5));
   for (let c = 0; c < 3; c++) for (let j = 0; j < 3; j++) v.colors[c][j] += (pal[c][j] - v.colors[c][j]) * k;
   v.kal += ((v.kalOn ? 1 : 0) - v.kal) * (1 - Math.exp(-dt * 6));
-  if (!dragging) {
-    for (const j of [0, 1]) { v.look[j] += v.vel[j] * dt; v.vel[j] *= Math.exp(-dt * 2.5); }
-    if (v.idle > 4) for (const j of [0, 1]) v.look[j] *= Math.exp(-dt * .5);
-  }
-  v.look[1] = clamp(v.look[1], -1.3, 1.3);
+  film(dt);
 }
 
 function music(u){
@@ -1601,7 +1616,7 @@ function music(u){
 }
 function common(P, w, h){
   const v = view, a = audio, u = P.u; gl.useProgram(P.p);
-  gl.uniform2f(u.uRes, w, h); gl.uniform2f(u.uLook, v.look[0], v.look[1]);
+  gl.uniform2f(u.uRes, w, h); gl.uniform2f(u.uLook, v.look[0], v.look[1]); gl.uniform4fv(u.uShot, v.shot);
   gl.uniform1f(u.uTime, v.time); gl.uniform1f(u.uFlow, v.flow);
   gl.uniform1f(u.uBass, a.bass); gl.uniform1f(u.uMid, a.mid); gl.uniform1f(u.uTreb, a.treb); gl.uniform1f(u.uLevel, a.level);
   music(u);
@@ -1696,7 +1711,10 @@ function panes(W, H, dpr, stars){
 
 /* Pacing. An even rhythm matters more than a high number, so frames are shown on a fixed beat: every refresh on
    a 60 Hz screen, every second one at 120. Resolution is set from how long the graphics chip really takes, with room
-   to spare. A scene that can't stay sharp at 60 a second runs at a steady 30 instead of turning to mush. */
+   to spare. A scene that can't stay sharp at 60 a second runs at a steady 30 instead of turning to mush.
+   Two traps: an idle chip clocks itself down, so an easy picture can look slow and never be allowed to sharpen. That is
+   why, when no frame is late, a sharper picture is simply tried. And on the start screen the chip is cold and also draws
+   the glass, so nothing measured there is held against a scene. */
 const LOW = 230000, HIGH = 2000000;
 const pace = { hz: 60, gaps: [], every: 1, half: false, count: 0, gpu: 0, late: 0, seen: 0, since: 0, timer: gl.getExtension('EXT_disjoint_timer_query_webgl2'), asked: [] };
 function clockIn(){
@@ -1712,25 +1730,37 @@ function refresh(gap){                                   // learn the screen's o
   if (1000 / g > 50) P.hz = hz; P.every = Math.max(1, Math.round(P.hz / 60 - .1));
 }
 const beatMs = () => 1000 / pace.hz * pace.every * (pace.half ? 2 : 1);
-function setPixels(x){ view.pixels = Math.round(clamp(x, 50000, HIGH)); pace.gpu = 0; pace.late = pace.seen = 0; pace.since = 0; remember(); }
-function remember(){ const s = SCENES[view.scene]; s.budget = [view.pixels, pace.half]; try { store.set('quality-2', JSON.stringify(Object.fromEntries(SCENES.filter(s => s.budget).map(s => [s.id, s.budget])))); } catch {} }
+function setPixels(x){ view.pixels = Math.round(clamp(x, 50000, HIGH)); pace.gpu = 0; pace.late = pace.seen = pace.since = pace.still = 0; if (!opening()) remember(); }
+const opening = () => !start.classList.contains('gone') || performance.now() - (pace.opened ?? -1e9) < 4000;
+function opened(){                                       // the start screen has just closed: back to what this scene can really do
+  const P = pace, s = SCENES[view.scene]; start.classList.add('gone'); P.opened = performance.now(); if (s.budget) [view.pixels, P.half] = s.budget; else if (view.pixels > LOW) P.half = false;
+  P.gpu = P.late = P.seen = P.since = P.still = P.wait = P.good = 0; P.ceiling = HIGH;
+}
+function remember(){
+  const s = SCENES[view.scene]; s.budget = [view.pixels, pace.half]; if (!pace.half || !s.kept || s.kept[1]) s.kept = [Math.max(view.pixels, s.kept ? s.kept[0] * .8 : 0), pace.half]; else s.kept = [...s.budget];      // one bad spell doesn't spoil the next start
+  try { store.set('quality-3', JSON.stringify(Object.fromEntries(SCENES.filter(s => s.kept).map(s => [s.id, s.kept])))); } catch {}
+}
 function tune(ms){
   const v = view, P = pace, room = beatMs(); if (v.warp > 0 || ms > 1000) return;
   v.avg += (Math.min(ms, 250) - v.avg) * .06; P.since += ms; P.seen++; if (ms > room * 1.45) P.late++;
-  if (P.since < 700 || P.seen < 8) return;
+  P.still = (P.still || 0) + ms; if (P.still < 600) { P.late = P.seen = P.since = P.gpu = 0; return; }          // a chip needs a moment to change gear
+  if (P.since < (opening() ? 2000 : 700) || P.seen < 8) return;
   if (!bar.classList.contains('off') && P.late / P.seen < .5) { P.late = P.seen = P.since = 0; return; }      // glass is on screen for a moment: no reason to change the scene
-  const missed = P.late / P.seen, slow = P.gpu ? P.gpu > room * .8 : missed > .12, awful = missed > .5;
-  if (slow || awful) {
-    const k = clamp(P.gpu ? room * .58 / P.gpu : .7, .45, .85), next = v.pixels * k; P.ceiling = v.pixels * (P.gpu ? .9 : .8); P.wait = 0;
-    if (next < LOW && !P.half) { P.half = true; P.fell = performance.now(); setPixels(Math.max(LOW, next * 1.7)); } else setPixels(next);
+  const missed = P.late / P.seen, early = opening(), slow = P.gpu ? P.gpu > room * .8 && missed > .02 || missed > .15 : missed > .12, awful = missed > .5;
+  if (early ? awful : slow || awful) {
+    if (!start.classList.contains('gone') && !P.half && v.pixels > LOW) { P.half = true; setPixels(v.pixels); return; }          // behind the start screen a sharp picture matters more than a fast one
+    const back = P.good && missed < .5 ? P.good : 0, k = clamp(P.gpu ? room * .62 / P.gpu : .7, .45, .85), next = back || v.pixels * k; P.good = 0;
+    if (!early) { P.ceiling = back ? back * 1.04 : v.pixels * .9; P.patience = P.wait < 60000 ? Math.min((P.patience || 22500) * 2, 360000) : 45000; P.wait = 0; }
+    if (next < LOW && !P.half) { P.half = true; P.again = P.fell && performance.now() - P.fell < 4e5 ? Math.min((P.again || 60000) * 2, 6e5) : 60000; P.fell = performance.now(); setPixels(Math.max(LOW, next * 1.7)); } else setPixels(next);
     return;
   }
-  if (P.since < 2600) return;
-  P.wait = (P.wait || 0) + P.since; if (P.wait > (P.gpu ? 45000 : 120000)) P.ceiling = HIGH;          // conditions change: try again now and then
-  const spare = P.gpu ? P.gpu < room * .42 : missed < .02, top = Math.min(P.ceiling || HIGH, HIGH);
+  const easy = P.gpu && P.gpu < room * .42; if (P.since < (easy ? 1200 : 2600)) return;
+  P.wait = (P.wait || 0) + P.since; if (P.wait > (P.gpu ? P.patience || 45000 : 120000)) P.ceiling = HIGH;          // conditions change: try again now and then
+  const spare = P.gpu ? easy || missed < .02 && P.gpu < room * .88 && P.still > 3000 : missed < .02, top = Math.min(P.ceiling || HIGH, HIGH);
   // Back to 60: by the graphics clock if there is one, otherwise by trying it once there is clear headroom.
-  if (spare && P.half && (P.gpu ? P.gpu * 1.15 < room * .29 : v.pixels > LOW * 1.9 && performance.now() - (P.fell ?? -1e9) > 60000)) { P.half = false; setPixels(v.pixels); }
-  else if (spare && v.pixels * 1.1 < top) setPixels(Math.min(top, v.pixels * (P.gpu ? clamp(room * .55 / P.gpu, 1.1, 1.5) : 1.2)));
+  if (spare && P.half && (P.gpu && P.gpu * 1.15 < room * .29 || v.pixels > LOW * 1.9 && P.still > 6000 && performance.now() - (P.fell ?? -1e9) > (P.again || 60000))) { const easy60 = P.gpu && P.gpu * 1.15 < room * .29; P.half = false; setPixels(easy60 ? v.pixels : v.pixels * .5); }
+  else if (spare && v.pixels * 1.05 < top) { P.good = v.pixels; setPixels(Math.min(top, v.pixels * (easy ? clamp(room * .55 / P.gpu, 1.1, 2) : P.gpu ? 1.25 : 1.2))); }
+  else if (!early && P.still > 8000 && SCENES[v.scene].budget?.[0] !== v.pixels) remember();
   P.late = P.seen = 0; P.since = 0;
 }
 
@@ -1754,7 +1784,7 @@ function quietHelp(){
 }
 
 /* =============================== CONTROLS =============================== */
-let dragging = null, barUntil = 0;
+let barUntil = 0;
 const bar = $('bar'), start = $('start');
 const pools = [[start, '#start .drop'], [bar, '#bar .drop'], [$('toast'), '#toast']].map(([el, q]) => ({ el, drops: [...document.querySelectorAll(q)].map(el => ({ el, fill: 0 })) }));
 function nameScene(i){
@@ -1789,20 +1819,14 @@ function swatch(){ view.colors.forEach((c, i) => { const m = Math.max(...c, .01)
 const showBar = (ms = 5000) => { bar.classList.remove('off'); barUntil = performance.now() + ms; };
 function hideSoon(){ if (!bar.classList.contains('off') && performance.now() > barUntil && !bar.contains(document.activeElement?.matches?.(':focus-visible') ? document.activeElement : null)) bar.classList.add('off'); }
 
-canvas.addEventListener('pointerdown', e => { dragging = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: e.timeStamp }; try { canvas.setPointerCapture(e.pointerId); } catch {} });
-canvas.addEventListener('pointermove', e => {
-  if (dragging?.id !== e.pointerId) return;
-  const s = 3.2 / Math.min(innerWidth, innerHeight), dx = e.clientX - dragging.x, dy = e.clientY - dragging.y, dt = Math.max(8, e.timeStamp - dragging.t) / 1000;
-  dragging.moved += Math.abs(dx) + Math.abs(dy); if (dragging.moved < 8) return;
-  view.look[0] -= dx * s; view.look[1] += dy * s; view.vel = [clamp(-dx * s / dt, -4, 4), clamp(dy * s / dt, -4, 4)];
-  dragging.x = e.clientX; dragging.y = e.clientY; dragging.t = e.timeStamp; view.idle = 0;
-});
-const release = e => {
-  if (dragging?.id !== e.pointerId) return; const tap = dragging.moved < 8; dragging = null; view.idle = 0;
-  if (!tap || e.type === 'pointercancel' || !audio.kind) return;
+// A tap shows or hides the controls and sends out a shockwave. The camera isn't steered: see SHOTS.
+let touch = null;
+canvas.addEventListener('pointerdown', e => { touch = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointercancel', () => touch = null);
+canvas.addEventListener('pointerup', e => {
+  const t = touch; touch = null; if (t?.id !== e.pointerId || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 16 || !audio.kind) return;
   shock(); if (bar.classList.contains('off')) showBar(); else bar.classList.add('off');
-};
-canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
+});
 for (const e of ['pointerdown', 'input']) bar.addEventListener(e, () => showBar($('syncask').hidden ? 7000 : 1e9));
 
 let wake;
@@ -1821,13 +1845,13 @@ async function begin(fn, msg){
       : e.name === 'NotFoundError' ? 'No microphone found. Choose song files instead.' : 'That didn\'t start. Try another option.');
     toast(m, 7000); return;
   }
-  start.classList.add('gone'); view.sceneAge = 0; keepAwake(); showBar(4500); toast(msg);
+  opened(); view.sceneAge = 0; keepAwake(); showBar(4500); toast(msg);
 }
-$('mic').onclick = () => begin(() => audio.mic(), 'Listening. Tap for controls, drag to look around.');
-$('tab').onclick = () => begin(() => audio.tab(), 'Tap for controls, drag to look around.');
-$('demo').onclick = () => begin(() => audio.demo(), 'Tap for controls, drag to look around.');
+$('mic').onclick = () => begin(() => audio.mic(), 'Listening. Tap for controls.');
+$('tab').onclick = () => begin(() => audio.tab(), 'Tap for controls.');
+$('demo').onclick = () => begin(() => audio.demo(), 'Tap for controls.');
 $('pick').onclick = () => $('file').click();
-$('file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) begin(() => audio.files(f), 'Tap for controls, drag to look around.'); };
+$('file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) begin(() => audio.files(f), 'Tap for controls.'); };
 $('tab').hidden = !navigator.mediaDevices?.getDisplayMedia || matchMedia('(pointer:coarse)').matches;
 
 if (phone) {
@@ -1836,8 +1860,8 @@ if (phone) {
   $('mic').classList.remove('main'); $('mic').textContent = 'Use the microphone';
   $('pick').textContent = 'Song files'; $('demo').textContent = 'Built-in track';
   $('hint').textContent = 'Hears what your phone plays, headphones included. Android calls this the microphone permission. Contains flashing light.';
-  $('direct').onclick = () => begin(() => audio.fromPhone('direct'), 'Listening. Tap for controls, drag to look around.');
-  $('capture').onclick = () => begin(() => audio.fromPhone('capture'), 'Listening. Tap for controls, drag to look around.');
+  $('direct').onclick = () => begin(() => audio.fromPhone('direct'), 'Listening. Tap for controls.');
+  $('capture').onclick = () => begin(() => audio.fromPhone('capture'), 'Listening. Tap for controls.');
   window.onSpaceAudio = r => {
     if (phoneReply) { phoneReply(r); phoneReply = null; }
     else if (r === 'stopped' && !setup.on && (audio.kind === 'direct' || audio.kind === 'capture')) { audio.kind = audio.stop = null; start.classList.remove('gone'); toast('Listening stopped.'); }
@@ -1958,7 +1982,7 @@ function finishSetup(){
   setOffset((setup.delay - audio.known()) * 1000); store.set(setupKey(), '1');
   if (audio.kind === 'direct') store.set('sync-capture-' + audio.route.id, Math.round(clamp(setup.delay, -.4, .65) * 1000));      // Backup listening is off by the same amount
   offerNothing(); endSetup(`${audio.route.name} is set up. Now start your music.`);
-  if (!start.classList.contains('gone')) { start.classList.add('gone'); view.sceneAge = 0; keepAwake(); }
+  if (!start.classList.contains('gone')) { opened(); view.sceneAge = 0; keepAwake(); }
 }
 function endSetup(say){
   if (phone?.clicks) phone.clicks(false); setup.on = false; setup.step = ''; setup.run = null; onSound = null; $('setup').hidden = true; audio.quiet = -8;
@@ -2010,7 +2034,7 @@ if (!SCENES[0].budget && view.pixels > 60000) {
   // Two sizes, so the fixed cost of asking cancels out and only the cost of drawing is left.
   const px = HDR ? new Float32Array(4) : new Uint8Array(4), test = target(), time = n => {
     let best = 1e9; size(test, n, n);
-    for (let i = 0; i < 4 && (i < 2 || best < 60); i++) {
+    const from = performance.now(); for (let i = 0; i < 4 && (i < 2 || best < 60) || best < 60 && performance.now() - from < 130; i++) {      // long enough for the chip to wake up
       const t = performance.now(); gl.bindFramebuffer(gl.FRAMEBUFFER, test.fbo); gl.viewport(0, 0, n, n); common(SCENES[0].prog, n, n); gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, HDR ? gl.FLOAT : gl.UNSIGNED_BYTE, px); if (i) best = Math.min(best, performance.now() - t);
     }
@@ -2027,7 +2051,7 @@ function warmUp(){
   if (next) setTimeout(warmUp, 350);
 }
 setTimeout(warmUp, 1500);
-window.viz = { audio, view, step, draw, go, shock, SCENES, pace, tune, refresh, beatMs, sceneProgram, arrive, caption, pause(){ running = false; } };
+window.viz = { audio, view, step, draw, go, shock, SCENES, pace, tune, opened, shots: SHOTS, refresh, beatMs, sceneProgram, arrive, caption, pause(){ running = false; } };
 requestAnimationFrame(t => {
   last = t; loop(t); document.body.classList.add('lit'); start.removeEventListener('click', window.early); if (phone) console.warn('ready');
   const id = window.early.id; if (id) { $(id).style.opacity = ''; $(id).click(); }

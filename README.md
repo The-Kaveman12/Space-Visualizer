@@ -70,7 +70,7 @@ Sound is analyzed on the device. Nothing is recorded or uploaded.
 
 ## Controls
 
-Drag to look around. Tap to send out a shockwave and show or hide the controls.
+Tap to send out a shockwave and show or hide the controls. The camera films each scene by itself, in one slow, unbroken move.
 
 | Key | Action |
 | --- | --- |

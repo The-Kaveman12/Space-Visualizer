@@ -306,12 +306,12 @@ vec3 scene(vec2 uv){
 // Kick: a ripple in space itself races ahead and bends everything it passes. Snare: a lens swells out of the wall, ringed by light. Hi-hats: passing stars.
 // Melody: a ribbon of light winding round the throat. Bass: the throat flexes. Build-up: it tightens and starlight stretches. Drop: it tears open.
 const float TUBE=5., OUTER=15.;
-vec2 path(float z){ return vec2(sin(z*.041)*7.+sin(z*.0173+1.)*9.+sin(z*.083+2.)*1.2,cos(z*.033)*7.+sin(z*.057)*2.8); }
-vec2 slope(float z){ return vec2(cos(z*.041)*.287+cos(z*.0173+1.)*.156+cos(z*.083+2.)*.100,-sin(z*.033)*.231+cos(z*.057)*.160); }
+vec2 path(float z){ return vec2(sin(z*.021)*14.+sin(z*.0093+1.)*17.+sin(z*.041+2.)*2.6,cos(z*.017)*14.+sin(z*.029)*5.6); }
+vec2 slope(float z){ return vec2(cos(z*.021)*.294+cos(z*.0093+1.)*.158+cos(z*.041+2.)*.107,-sin(z*.017)*.238+cos(z*.029)*.162); }
 vec4 lens[4];                                                           // where the snares' lenses are: direction, depth, strength
 float ripple(float ahead,float thin){ float e=0.; for(int i=0;i<4;i++){ float g=uShock[i]; if(g>=1.) continue; float x=(ahead-2.-g*(16.+34.*g))*(.75-.35*g)*thin; e+=exp(-x*x)*(1.-g)*smoothstep(0.,.03,g)*uForce[i]; } return e; }
 float throat(vec2 c,float z,float z0){                                  // how wide space is here. It is never round, and never still
-  float c2=c.x*c.x-c.y*c.y, s2=2.*c.x*c.y, c3=c.x*(4.*c.x*c.x-3.), s3=c.y*(3.-4.*c.y*c.y), p=z*.11+uTime*.31, q=z*.073-uTime*.23, ahead=z-z0;
+  float c2=c.x*c.x-c.y*c.y, s2=2.*c.x*c.y, c3=c.x*(4.*c.x*c.x-3.), s3=c.y*(3.-4.*c.y*c.y), p=z*.055+uTime*.31, q=z*.037-uTime*.23, ahead=z-z0;
   float w=(.10+.09*uBass)*(c2*cos(p)+s2*sin(p))+(.07+.05*uMid)*(c3*cos(q)+s3*sin(q));          // nothing here may squeeze by the clock: a ring that slides past reads as a beat
   w-=.20*ripple(ahead,1.)+.20*uTension*smoothstep(2.,16.,ahead)-.45*uDrop;
   for(int i=0;i<4;i++){ if(lens[i].w<.004) continue; vec2 d=c-lens[i].xy; float y=(ahead-lens[i].z)*.30; w-=lens[i].w*exp(-dot(d,d)*4.5-y*y); }
@@ -322,16 +322,16 @@ vec3 spiral(vec2 v,float h){
   return (mix(mix(uC,uB,h),vec3(.8,.88,1.),.35)*(.12+2.*arm*(.35+dust))*exp(-r*3.)+vec3(1.,.86,.64)*(exp(-r*r*50.)*2.2+exp(-r*6.)*.5))*smoothstep(1.,.6,r);
 }
 vec3 beyond(vec2 c,float z,float z0,float px){                          // the skies on the other side of the glass
-  float a=atan(c.y,c.x)/TAU+.5, n=soft(vec3(c*1.7,z*.045)), n2=soft(vec3(c*3.1+5.,z*.10));
+  float a=atan(c.y,c.x)/TAU+.5, n=soft(vec3(c*1.7,z*.026)), n2=soft(vec3(c*3.1+5.,z*.045));
   vec3 g=mix(mix(uA,uB,smoothstep(.35,.65,n2)),uC,smoothstep(.52,.72,n)*.7); vec3 col=g*pow(smoothstep(.36,.80,n),1.6)*(.35+1.1*n2)*1.25;
-  float near=exp(-px*3.), fine=mix(.5,noise(vec3(c*9.,z*.42)),near), finer=mix(.5,noise(vec3(c*21.+3.,z*.95)),near*near); col*=(.45+1.1*fine)*(.7+.6*finer);
-  col*=1.-.85*smoothstep(.49,.62,soft(vec3(c*2.4+9.,z*.07))+(fine-.5)*.16);           // dark lanes of dust
+  float near=exp(-px*3.), fine=mix(.5,noise(vec3(c*9.,z*.14)),near), finer=mix(.5,noise(vec3(c*21.+3.,z*.26)),near*near); col*=(.45+1.1*fine)*(.7+.6*finer);
+  col*=1.-.85*smoothstep(.49,.62,soft(vec3(c*2.4+9.,z*.032))+(fine-.5)*.16);           // dark lanes of dust
   for(int k=0;k<2;k++){                                                  // its stars
-    float N=k==0?70.:150., L=k==0?1.5:.8; vec2 w=vec2(a*N,z/L), id=floor(w), v=fract(w); vec3 h=hash3(vec3(id,N+1.)); if(h.x>.13) continue;
-    v=(v-.3-.4*h.yz)*vec2(TAU*OUTER/N,L*.7); float q=max(.05+.05*h.z,px*.9); col+=mix(vec3(1.,.95,.88),pal(h.y),.35)*smoothstep(q,0.,length(v))*(.05/q)*(.3+1.8*h.z*h.z)*(.9+2.4*hist(h.y,0.)+4.*uHat*step(.75,fract(h.z*9.+uPick)));
+    float N=k==0?70.:150., L=k==0?7.:4.5; vec2 w=vec2(a*N,z/L), id=floor(w), v=fract(w); vec3 h=hash3(vec3(id,N+1.)); if(h.x>.13) continue;
+    v=(v-.3-.4*h.yz)*vec2(TAU*OUTER/N,1.1); float q=max(.05+.05*h.z,px*.9); col+=mix(vec3(1.,.95,.88),pal(h.y),.35)*smoothstep(q,0.,length(v))*(.05/q)*(.3+1.8*h.z*h.z)*(.9+2.4*hist(h.y,0.)+4.*uHat*step(.75,fract(h.z*9.+uPick)));
   }
   for(int k=0;k<2;k++){                                                  // galaxies, drawn out along the way. Scattered unevenly and lit by their own note, or their passing would look like a rhythm
-    float zz=z/24.+float(k)*.37, iz=floor(zz); vec3 h=hash3(vec3(iz,float(k)*7.+3.,5.)), h2=hash3(vec3(iz,float(k)*5.+1.,9.)); if(h2.x>.72) continue; float da=(fract(a-h.x+.5)-.5)*TAU*OUTER; vec2 v=vec2(da,(fract(zz)-.32-.36*h2.y)*24.)*rot(h.y*3.)/(4.5+3.*h2.z); v.y*=1.5+h.y;
+    float zz=z/60.+float(k)*.37, iz=floor(zz); vec3 h=hash3(vec3(iz,float(k)*7.+3.,5.)), h2=hash3(vec3(iz,float(k)*5.+1.,9.)); if(h2.x>.72) continue; float da=(fract(a-h.x+.5)-.5)*TAU*OUTER; vec2 v=vec2(da,(fract(zz)-.32-.36*h2.y)*34.)*rot(h.y*3.)/(4.5+3.*h2.z); v.y*=1.5+h.y;
     float note=hist(.1+.6*h.z,0.); col+=spiral(v,h.y)*(.30+2.6*note*note)*smoothstep(-2.,20.,z-z0);
   }
   return col;
@@ -343,7 +343,7 @@ float stars(float a,float z,float N,float len,float keep,float wa,float wz){    
   return smoothstep(w,0.,x)*(r/w)*tail*(.35+1.3*hist(h.y,0.)+4.*uHat*step(.72,fract(h.z*9.+uPick)));
 }
 vec3 scene(vec2 uv){
-  float z0=uFlow*7.; vec3 ro=vec3(path(z0),z0), f=normalize(vec3(path(z0+13.),z0+13.)-ro), r=normalize(cross(vec3(0,1,0),f)), u=cross(f,r);
+  float z0=uFlow*30.; vec3 ro=vec3(path(z0),z0), f=normalize(vec3(path(z0+13.),z0+13.)-ro), r=normalize(cross(vec3(0,1,0),f)), u=cross(f,r);
   uv*=rot(dot(slope(z0+10.)-slope(z0),vec2(1.,0.))*-1.3+.03*uSway+.12*sin(uTime*.11)+uShot.w);                      // lean into the bends
   vec3 rd=normalize(f*(.80-.04*uBeat+.20*uTension-.22*uDrop)+r*uv.x+u*uv.y); rd.xz*=rot(uLook.x); rd.yz*=rot(uLook.y); float pix=2./min(uRes.x,uRes.y);
   for(int i=0;i<4;i++){ float g=uSnap[i], id=uSnapId[i]*TAU; lens[i]=vec4(cos(id),sin(id),8.+7.*fract(uSnapId[i]*7.),g<1.?.42*smoothstep(0.,.06,g)*(1.-g)*(1.-g):0.); }
@@ -354,20 +354,25 @@ vec3 scene(vec2 uv){
   t=min(t,75.); p=ro+rd*t; q=p.xy-path(p.z); float l=max(length(q),1e-3), ahead=p.z-z0; vec2 c=q/l;
   // ---- the bend of space here: slope of the wall, plus finer flowing ripples
   float R=throat(c,p.z,z0), e=.05; vec2 ce=c*mat2(cos(e),-sin(e),sin(e),cos(e)); float side=sign(ce.x*-c.y+ce.y*c.x), Ra=(throat(ce,p.z,z0)-R)/e*side, Rz=(throat(c,p.z+.2,z0)-R)/.2;
-  float n0=noise(vec3(c*2.6,p.z*.16-uTime*.10)), na=noise(vec3(c*2.6+vec2(-c.y,c.x)*.35,p.z*.16-uTime*.10))-n0, nz=noise(vec3(c*2.6,p.z*.16-uTime*.10+.3))-n0;
+  float n0=noise(vec3(c*2.6,p.z*.08-uTime*.10)), na=noise(vec3(c*2.6+vec2(-c.y,c.x)*.35,p.z*.08-uTime*.10))-n0, nz=noise(vec3(c*2.6,p.z*.08-uTime*.10+.3))-n0;
   vec3 er=vec3(c,0.), et=vec3(-c.y,c.x,0.), n=-normalize(er-et*(Ra/l+na*1.6)-vec3(0,0,1)*(Rz+dot(c,slope(p.z))+nz*1.1));
   // ---- through the glass, to the sky beyond
   vec3 d=refract(rd,n,.80); vec2 o=q; float A=max(dot(d.xy,d.xy),1e-4), B=dot(o,d.xy), s=min((-B+sqrt(max(B*B+A*(OUTER*OUTER-dot(o,o)),0.)))/A,60.); vec2 oq=o+d.xy*s; float graze=1.-abs(dot(n,rd));
   vec3 col=beyond(normalize(oq),p.z+d.z*s*.55,z0,pix*(t+s))*(.55+.45*(1.-graze));
   float fold=ripple(ahead,1.);
   // ---- light caught in the wall: the song, stretched into threads
-  float wind=.060*sin(p.z*.10+2.1*c.x+1.3*sin(p.z*.047+2.*c.y)+uTime*.21)+.036*sin(p.z*.19-2.7*c.y+1.7*sin(p.z*.083+1.9*c.x)-uTime*.33)+.010*sin(p.z*.31+5.*sin(p.z*.053+2.*c.y)+3.3*c.x-2.1*c.y+uTime*.5)+.05*fold*sin(3.*c.x-2.*c.y), a=atan(c.y,c.x)/TAU+.5, tw=a+p.z*.0045+wind, pitch=abs(fract(tw)*2.-1.), dx=dFdx(tw), dy=dFdy(tw), dl=length(vec2(dx-round(dx),dy-round(dy))), wa=max(pix*t/(l*TAU),dl), age=clamp(ahead/60.,0.,.95), fade=exp(-ahead*.012);
+  float wind=.060*sin(p.z*.045+2.1*c.x+1.3*sin(p.z*.021+2.*c.y)+uTime*.21)+.036*sin(p.z*.083-2.7*c.y+1.7*sin(p.z*.037+1.9*c.x)-uTime*.33)+.010*sin(p.z*.14+5.*sin(p.z*.023+2.*c.y)+3.3*c.x-2.1*c.y+uTime*.5)+.05*fold*sin(3.*c.x-2.*c.y), a=atan(c.y,c.x)/TAU+.5, tw=a+p.z*.0045+wind, pitch=abs(fract(tw)*2.-1.), dx=dFdx(tw), dy=dFdy(tw), dl=length(vec2(dx-round(dx),dy-round(dy))), wa=max(pix*t/(l*TAU),dl), age=clamp(ahead/60.,0.,.95), fade=exp(-ahead*.012);
   vec3 th=vec3(0); for(int k=0;k<2;k++){
-    float N=k==0?46.:118., x=fract(tw)*N, id=floor(x), h=hist(clamp(abs((id+.5)/N*2.-1.),0.,1.),age); h*=h; float hs=hash(vec2(id,N)), gap=smoothstep(.46,.70,noise(vec3(hs*90.,p.z*.13+hs*40.,N*.1)));
+    float N=k==0?46.:118., x=fract(tw)*N, id=floor(x), h=hist(clamp(abs((id+.5)/N*2.-1.),0.,1.),age); h*=h; float hs=hash(vec2(id,N)), gap=smoothstep(.46,.70,noise(vec3(hs*90.,p.z*.055+hs*40.,N*.1)));
     float w=min(.10+.16*hs,dl*N*.018/pix+.002), ww=min(.5,max(w,dl*N*1.3)); th+=mix(pal(pitch*.8+.05),vec3(1),.10+.22*h)*smoothstep(ww,0.,abs(fract(x)-.5))*(w/ww)*gap*(.05+(k==0?2.1:1.15)*h);
   }
   col+=th*fade;
-  float len=1.4+5.*uTension+3.*uRush; col+=vec3(1.,.96,.9)*stars(fract(tw),p.z,90.,len,.12,wa*90.,0.)*1.8*fade;
+  float len=16.; col+=vec3(1.,.96,.9)*stars(fract(tw),p.z,90.,len,.20,wa*90.,0.)*1.8*fade;
+  // ---- starlight in the open space between us and the wall. Four sheets at different depths, so near streaks whip past while far ones glide
+  for(int k=0;k<4;k++){ float fk=float(k), rr=.75+fk*.80, tt=rr/max(length(rd-f*dot(rd,f)),.02), N=22.+15.*fk; if(tt>t) continue; vec3 sp=ro+rd*tt; vec2 sq=sp.xy-path(sp.z); if(dot(sq,sq)<.02) continue;
+    float sa=atan(sq.y,sq.x)/TAU+.5, L=34.+9.*fk; vec2 su=vec2(sa*N,sp.z/L); float lane=floor(su.x); vec3 sh=hash3(vec3(lane,fk+31.,7.)); su.y+=11.*sh.x; vec3 h=hash3(vec3(lane,floor(su.y),fk+50.)); if(h.x>.34) continue;
+    float y=fract(su.y), sw=pix*tt*N/(TAU*length(sq)), w=max(.010+.012*h.z,sw*1.1), x=abs(fract(su.x)-.25-.5*h.y), body=smoothstep(.10,.16,y)*exp(-(y-.16)*(9.-3.*uTension-3.*uRush))*smoothstep(1.,.7,y);
+    col+=mix(vec3(.92,.96,1.),pal(h.y),.40)*smoothstep(w,0.,x)*min(1.,(.010+.012*h.z)/w*1.6)*body*(.25+.75*uLevel+2.2*hist(h.y,0.)*hist(h.y,0.)+1.6*uTension)*2.6*exp(-tt*.022)*smoothstep(1.2,3.,tt); }
   // ---- melody: a ribbon winding round the throat
   float ra=uTune.x*.9+.05+ahead*.012+.03*sin(ahead*.25-uTime*1.3), da=abs(fract(a-ra+.5)-.5)*TAU*l, rw=max(.05,pix*t); col+=mix(vec3(1.,.93,.8),uC,.3)*(rw/(da+rw)*exp(-da*1.6))*(.10+1.5*uTune.y)*smoothstep(1.,6.,ahead)*exp(-ahead*.03);
   // ---- caustics: light gathers where space folds
@@ -434,7 +439,7 @@ vec3 scene(vec2 uv){
     float k=float(i), an=uFlow*(.32-.07*k)+k*2.2, rr=1.95+.42*k;
     vec3 c=vec3(cos(an)*rr,sin(an*1.+k)*.28*(k-.6),sin(an)*rr);
     float mh=hist(.18+.3*k,0.); { vec3 nn=normalize(vec3(-.28*(k-.6),1.,0.)); float td=-dot(ro,nn)/dot(rd,nn); vec3 hp=ro+rd*td; float ra=length(hp.xz), back=fract((an-atan(hp.z,hp.x))/TAU+1.); if(td>0.&&td<ts) col+=(k<.5?uC:k<1.5?uB:uA)*exp(-pow((ra-rr)*34.,2.))*(.05+2.2*pow(hist(.18+.3*k,back*.9),2.)*exp(-back*2.2)); }
-    col=moon(ro,rd,c,.085+.05*k*(2.4-k)+.09*mh,mix(vec3(.9),k<.5?uC:k<1.5?uB:uA,.6),tm,col);
+    col=moon(ro,rd,c,.10+.05*k*(2.4-k),mix(vec3(.9),k<.5?uC:k<1.5?uB:uA,.6)*(.75+1.5*mh),tm,col);
   }
   return col;
 }
@@ -494,38 +499,46 @@ vec3 scene(vec2 uv){
 
 <script type="x-shader" id="s-neb">
 // Dark dust clouds in front of glowing gas, lit by one young star. Sound spreads out through the gas from the star.
+// The shape of the clouds. Every octave is read from the finely baked one: the ready-made sum is too coarse up close and shows flat facets.
+float gas(vec3 p,float a){ return a*.76+(noise(p*2.+3.7)-.5)*.22+.12; }
 vec3 scene(vec2 uv){
   uv*=rot(.12*sin(uTime*.05)+uFlow*.012);
   vec3 ro=vec3(sin(uFlow*.12)*2.,cos(uFlow*.09)*1.5,uFlow*.9+26.), rd=normalize(vec3(uv,1.25-.06*uBeat+.2*uTension-.1*uDrop));
   vec2 lk=vec2(uLook.x+.15*sin(uTime*.06),uLook.y); rd.xz*=rot(lk.x); rd.yz*=rot(lk.y);
   vec3 sd=normalize(vec3(.10*sin(uTime*.05),.14+.05*cos(uTime*.043),1.)), sun=ro+sd*13., hot=mix(vec3(1.,.93,.82),uA,.15);
-  float ang=acos(clamp(dot(rd,sd),-1.,1.)), T=1., t=3.2+.05*hash(gl_FragCoord.xy); vec3 col=vec3(0);
+  float ang=acos(clamp(dot(rd,sd),-1.,1.)), T=1., t=3.2, gone=0., was=0., f1=.5, f2=.5, f3=.5, note=0.; vec4 tones; for(int k=0;k<4;k++){ float at=.10+.24*float(k), m=0.; for(int j=0;j<4;j++){ float h=hist(at+(float(j)-1.5)*.06,0.); m=max(m,h*h); } tones[k]=m; }          /* four broad ranges of pitch. Each bank of cloud answers to one, with no lines between them */ bool thick=false; vec3 col=vec3(0);
   vec3 bolt[4]; for(int k=0;k<4;k++){ float a=uShockId[k]*TAU, f=fract(uShockId[k]*7.); bolt[k]=ro+vec3(cos(a)*(1.3+1.7*f),sin(a)*(1.8+2.6*f),6.2+2.6*fract(uShockId[k]*13.)); }
   vec3 strike[4]; for(int k=0;k<4;k++){ float id=uSnapId[k]; strike[k]=ro+vec3((id-.5)*5.6,(fract(id*5.)-.5)*5.,7.2+1.6*fract(id*11.)); }
   float flash=0., clear1=99.;
   for(int k=0;k<4;k++){                                     // the bolts themselves, thin and sharp
     float g=uSnap[k]; if(g>=1.) continue; float id=uSnapId[k], tb=(strike[k].z-ro.z)/rd.z; vec2 q=(ro+rd*tb-strike[k]).xy*rot((fract(id*17.)-.5)*1.1); float L=5.6+2.2*fract(id*3.), y=q.y/L+.5; if(tb<0.||y<0.||y>1.) continue;
-    float sh=floor(g*8.)*3.7+id*40., zig=(abs(fract(y*1.7+id*9.)-.5)*2.-.5)*1.1+(abs(fract(y*4.9+id*31.)-.5)*2.-.5)*.42+(abs(fract(y*13.+sh)-.5)*2.-.5)*.15+(abs(fract(y*31.+sh*2.3)-.5)*2.-.5)*.05, env=smoothstep(0.,.1,y)*smoothstep(1.,.9,y), lw=max(.014,tb*1.7/min(uRes.x,uRes.y));
-    float d1=abs(q.x-zig*env), k2=max(0.,.62-y), k3=max(0.,.80-y), d2=abs(q.x-zig*env*.5-k2*1.5-(abs(fract(y*9.+sh)-.5)*2.-.5)*.28), d3=abs(q.x-zig*env*.6+k3*1.0-(abs(fract(y*12.+sh)-.5)*2.-.5)*.22);
-    flash+=(lw/(d1+lw)*exp(-d1*4.2)+step(y,.62)*.5*lw/(d2+lw)*exp(-d2*4.)*smoothstep(0.,.3,y)+step(y,.80)*.4*lw/(d3+lw)*exp(-d3*4.)*smoothstep(.15,.5,y))*(1.-g)*(1.-g)*4.6; clear1=min(clear1,tb);
+    float sh=floor(g*8.)*3.7+id*40., zig=(noise(vec3(y*2.6,id*9.,3.))-.5)*2.6+(noise(vec3(y*8.,id*31.,5.))-.5)*1.1+(noise(vec3(y*23.,sh,7.))-.5)*.46+(noise(vec3(y*61.,sh,9.))-.5)*.20+(noise(vec3(y*150.,sh,11.))-.5)*.07, env=smoothstep(0.,.1,y)*smoothstep(1.,.9,y), lw=max(.014,tb*1.7/min(uRes.x,uRes.y));
+    float d1=abs(q.x-zig*env), k2=max(0.,.62-y), k3=max(0.,.80-y), fork=(noise(vec3(y*17.,sh,13.))-.5)*.62+(noise(vec3(y*52.,sh,15.))-.5)*.24, d2=abs(q.x-zig*env*.6-k2*1.5-fork*min(1.,k2*6.)), d3=abs(q.x-zig*env*.7+k3*1.0-fork*min(1.,k3*6.));
+    flash+=(lw/(d1+lw)*exp(-d1*4.2)+step(y,.62)*.5*lw/(d2+lw)*exp(-d2*4.)*smoothstep(0.,.3,y)+step(y,.80)*.4*lw/(d3+lw)*exp(-d3*4.)*smoothstep(.15,.5,y))*env*(1.-g)*(1.-g)*4.6; clear1=min(clear1,tb);
   }
-  for(int i=0;i<34;i++){
+  for(int i=0;i<40;i++){
     if(t>clear1){ col+=T*mix(uC,vec3(1),.7)*flash; flash=0.; clear1=1e3; }
-    vec3 p=ro+rd*t; vec2 a=texture(uNoise,(p*.3+4.)/16.).rg, w=p.xy-ro.xy-sd.xy*t; float st=.16+t*.024, n=mix(a.r,a.g,.6)-.38*exp(-dot(w,w)*.16)+.04;
-    if(n<.45){ t+=st*1.4; if(t>13.) break; continue; }
-    n+=(noise(p*1.9)-.5)*.12+(noise(p*4.6)-.5)*.055;
-    float d=smoothstep(.5,.62,n)*smoothstep(3.,5.,t);
+    vec3 p=ro+rd*t; vec2 w=p.xy-ro.xy-sd.xy*t; float st=.16+t*.020, open1=.38*exp(-dot(w,w)*.16)-.04, a=noise(p*.3+4.), n=gas(p*.3+4.,a)-open1;
+    if(n<(thick?.395:.43)){ thick=false; was=n; gone=max(st*.8,(.43-n)*2.6); t+=gone; if(t>13.) break; continue; }
+    if(!thick){ thick=true;                                // came upon a cloud: find exactly where it begins, so every pixel starts at its true edge and no steps show
+      if(i>0){ float lo=t-gone, hi=t, nl=was, nh=n; for(int k=0;k<3;k++){ t=mix(lo,hi,clamp((.43-nl)/max(nh-nl,1e-4),.08,.92)); p=ro+rd*t; w=p.xy-ro.xy-sd.xy*t; open1=.38*exp(-dot(w,w)*.16)-.04; a=noise(p*.3+4.); n=gas(p*.3+4.,a)-open1; if(n<.43){ lo=t; nl=n; } else { hi=t; nh=n; } } }
+      f1=noise(p*1.6); f2=noise(p*4.6); f3=noise(p*11.); float pt=clamp((noise(p*.17+vec3(7.,1.,4.))-.5)*2.6+.5+(f1-.5)*.3,0.,1.)*3.; vec4 wt=max(vec4(0),1.-abs(vec4(0,1,2,3)-pt)); note=dot(wt*wt*(3.-2.*wt),tones)*(.55+.9*f1); }          // its fine detail belongs to its surface
+    float n0=n; n+=(f1-.5)*.15+(f2-.5)*.07+(f3-.5)*.03;
+    st*=mix(.55,2.3,smoothstep(1.,.3,T)); float d=smoothstep(.49,.63,n)*smoothstep(.425,.48,n0)*smoothstep(3.2,6.,t);
     if(d>.01){
-      vec3 to=sun-p; float r2=dot(to,to); vec3 ld=to/sqrt(r2);
-      float lit=clamp(.30+(n-mix(a.r,soft((p+ld*.7)*.3+4.),.6))*6.5,0.,1.6);
-      vec3 c=pal((a.r-.5)*1.3+.02), e=c*.045+mix(c,hot,.35)*lit*lit*(.16+(7.2+1.*uGlow)/(6.+r2));
-      for(int k=0;k<4;k++){ float g=uShock[k]; vec3 o=p-bolt[k]; e+=mix(uB,vec3(1.,.9,.95),.45)*(1.-g)*(1.-g)*step(g,.999)*(1.5/(1.+2.4*dot(o,o))+.9*exp(-pow((length(o)-g*3.4)*2.6,2.))); g=uSnap[k]; vec3 z=p-strike[k]; e+=mix(uC,vec3(1),.6)*(1.-g)*(1.-g)*step(g,.999)*1.0/(1.+1.3*z.x*z.x+.12*z.y*z.y); }
-      float note=hist(clamp((soft(p*.13+vec3(7.,1.,4.))-.5)*3.2+.45,0.,1.),0.); e+=c*note*note*(.12+.75*lit)*.95;           // each bank of cloud has a pitch
-      float al=1.-exp(-d*st*7.);
-      col+=T*al*e; T*=1.-al; if(T<.02) break;
+      vec3 to=sun-p; float r2=dot(to,to); vec3 ld=to/sqrt(r2), p2=(p+ld*.7)*.3+4.;
+      float lit=clamp(.30+(n+open1-gas(p2,noise(p2)))*6.,0.,1.6), grain=(.25+1.5*f1)*(.4+1.2*f2)*(.7+.6*f3);
+      vec3 c=pal((a-.5)*1.3+.02), e=c*.045+mix(c,hot,.35)*lit*lit*(.55+.9*f2)*(.16+(7.2+1.*uGlow)/(6.+r2));
+      for(int k=0;k<4;k++){
+        float g=uShock[k]; if(g<1.){ vec3 o=p-bolt[k]; o+=(vec3(a,f1,f2)-.5)*2.6; float q=dot(o,o), wake=1.-g; e+=mix(c,mix(uB,vec3(1.,.88,.80),.5),.55)*wake*wake*smoothstep(0.,.05,g)*uForce[k]*(.30+.8*grain)*(1.5-.6*d)*5.2*exp(-q*(.20+.55*wake*wake))/(1.+.5*q); }          // a kick: light inside the cloud, broken up by the cloud itself
+        g=uSnap[k]; if(g<1.){ vec3 z=p-strike[k]; e+=mix(uC,vec3(1),.6)*(1.-g)*(1.-g)*(.35+.65*grain)/(1.+1.3*z.x*z.x+.12*z.y*z.y+.5*z.z*z.z); } }
+      e+=c*note*(.12+.75*lit)*.95;           // each bank of cloud has a pitch
+      float al=1.-exp(-d*st*4.4);
+      col+=T*al*e; T*=1.-al; if(T<.09) break;
     }
     t+=st; if(t>13.) break;
   }
+  T=max(0.,T-.09)/.91;                                     // clouds this thick hide everything, or the last step would draw contour lines
   col+=T*mix(uC,vec3(1),.7)*flash;
   if(T>.02){                                               // the gas behind
     vec3 q=rd*4.+vec3(0,0,uTime*.012); float w=soft(q*.7+3.), g=fbm(q*1.5+w*2.2), f=fbm(q*3.6-w*3.);
@@ -595,12 +608,12 @@ vec4 planet(vec2 q,float px,float x){
     if(orb>0.&&on>0.){ float e=min(ld/rl,1.), body=smoothstep(rl+lp,rl-lp,ld), web=pow(1.-abs(2.*noise(g*13.+3.)-1.),7.)*1.3+pow(1.-abs(2.*noise(g*27.+9.)-1.),9.)*.8; c+=orb*on*(body*(mix(amber,vec3(1.,.9,.75),.3)*(.10+.9*pow(e,5.))+mix(amber,pal(noise(g*5.)*1.6),.35+.5*orb)*web*(1.-.5*e))*(.6+2.2*ls)+amber*exp(-max(ld-rl,0.)*14.)*(.07+.5*ls)*(1.-body)*smoothstep(.0,.2,.5-max(abs(fract(g.x)-.5),max(abs(fract(g.y)-.5),abs(fract(g.z)-.5))))); }
     for(int i=0;i<4;i++){ float g=uSnap[i]; if(g>=1.) continue; float id=uSnapId[i]; vec3 sp=normalize(vec3(.35+.6*fract(id*5.),(fract(id*7.)-.5)*1.5,.55)), dd=n-sp; float r2=dot(dd,dd), fl=.5+.5*sin(g*46.+id*30.); c+=mix(uC,vec3(.85,.9,1.),.6)*(1.-day)*(1.-g)*fl*(exp(-r2*70.)*(.35+2.6*pow(noise(m*17.),3.))+exp(-r2*9.)*.10)*1.7; }      // thunderstorms on the night side
     float rim=pow(1.-n.z,2.4), dusk=exp(-pow((ndl-.02)*7.,2.)); vec3 air=mix(vec3(.20,.52,1.),uB,.22); c=mix(c,air*day*.75,.62*rim*day); c+=air*rim*(.05+day*(.85+.2*uGlow))+vec3(1.,.42,.18)*dusk*(.015+.42*rim);          // thicker air toward the edge, red where the sun sets
-    float au=smoothstep(.70,.80,abs(n.y))*smoothstep(.97,.84,abs(n.y)); c+=uC*au*pow(noise(vec3(m.xz*9.,uFlow)),2.)*(.5+6.*uHat+2.*uTreb)*(1.-day*.8);
+    vec3 po=normalize(vec3(.16,1.,.34)); float pl=dot(n,po), pa=noise(vec3(m.xz*3.4,uTime*.05))-.5, pd=abs(pl)-.885-.10*pa, ray=noise(vec3(m.xz*34.,uTime*.25)), au=smoothstep(-.010,.004,pd)*exp(-max(pd,0.)*(26.+30.*ray))*(1.-smoothstep(-.15,.12,ndl)); c+=mix(vec3(.16,1.,.50),vec3(.45,.30,1.),smoothstep(.0,.055,pd))*au*(.25+.9*ray*ray)*(.35+2.*uHat+.7*uTreb);
     col=c*a; al=a;
   }
   float out1=max(0.,r-R), limb=hist(mir(atan(q.y,q.x)+1.57),0.); limb*=limb*step(-.2,x); col+=(1.-a)*mix(vec3(.25,.6,1.),uB,.35)*exp(-out1*(16.-2.5*uBeat-10.*limb))*(.18+.8*smoothstep(-.7,.8,dot(normalize(q+1e-5),L.xy)))*(.95+.2*uGlow)+(1.-a)*pal(mir(atan(q.y,q.x)+1.57)*.8)*limb*exp(-out1*9.)*.9;          // the edge of the air shows the spectrum
   float mt=uTime*.11+2.; vec3 mc=vec3(cos(mt)*1.2,sin(mt)*.34,sin(mt)); vec2 d=q-mc.xy; float mr=.095, ma=smoothstep(mr+px,mr-px,length(d));
-  if(ma>0.&&(mc.z>0.||r>R)){ vec3 n=vec3(d,sqrt(max(0.,mr*mr-dot(d,d))))/mr; float cr=fbm(n*4.+2.)*.6+noise(n*17.)*.4; vec3 c=vec3(.80,.78,.75)*(.22+1.25*cr*cr*1.5)*clamp(1.+(noise(n*9.)-noise((n+L*.05)*9.))*5.,.3,1.8)*smoothstep(-.03,.35,dot(n,L)); col=mix(col,c,ma); al=max(al,ma); }
+  if(ma>0.&&(mc.z>0.||r>R)){ vec3 n=vec3(d,sqrt(max(0.,mr*mr-dot(d,d))))/mr; float cr=fbm(n*4.+2.)*.6+mix(.5,noise(n*17.),smoothstep(.09,.03,px/mr))*.4; vec3 c=vec3(.80,.78,.75)*(.22+1.25*cr*cr*1.5)*mix(1.,clamp(1.+(noise(n*9.)-noise((n+L*.05)*9.))*5.,.3,1.8),smoothstep(.05,.012,px/mr))*smoothstep(-.03,.35,dot(n,L)); col=mix(col,c,ma); al=max(al,ma); }
   return vec4(col,al);
 }
 // One planet of the solar system as a real globe. d: from its middle in radii, p: one pixel, l: toward the sun
@@ -1592,7 +1605,7 @@ const SHOTS = {
   's-worm': [[0, 0, 1, 0, 0, 0], [.10, .07, 1, 0, 0, .30], [-.06, .11, 1, 0, 0, .75], [-.13, -.05, 1, 0, 0, .35], [.05, -.10, 1, 0, 0, -.25]],
   's-zoom': [[0, 0, 1, 0, 0, 0], [.10, .08, 1, 0, 0, 0], [-.08, .12, 1, 0, 0, 0], [-.11, -.08, 1, 0, 0, 0], [.07, -.11, 1, 0, 0, 0]],
   's-ring': [[0, 0, 1, 0, 0, 0], [.40, .26, .94, .05, .06, .12], [.75, -.12, .84, -.14, .04, .26], [.30, -.24, .92, .12, -.06, .06], [-.30, .12, 1.08, 0, 0, -.14], [-.55, .42, 1.0, 0, -.05, .05]],
-  's-star': [[0, 0, 1, 0, 0, 0], [.45, .20, .88, .12, .10, .14], [.70, -.12, .76, .26, -.08, .28], [.10, -.26, 1.02, -.08, .05, .05], [-.45, .10, 1.18, 0, 0, -.16], [-.60, .30, .84, -.22, .06, -.05]],
+  's-star': [[0, 0, 1, 0, 0, 0], [.45, .20, .88, 0, 0, .14], [.70, -.12, .78, 0, 0, .28], [.10, -.26, 1.02, 0, 0, .05], [-.45, .10, 1.16, 0, 0, -.16], [-.60, .30, .84, 0, 0, -.05]],
   's-web':  [[0, 0, 1, 0, 0, 0], [.24, .10, 1, 0, 0, 0], [.10, .20, 1, 0, 0, 0], [-.22, .04, 1, 0, 0, 0], [-.12, -.16, 1, 0, 0, 0]],
   's-neb':  [[0, 0, 1, 0, 0, 0], [.17, .08, 1, 0, 0, 0], [.05, -.10, 1, 0, 0, 0], [-.18, -.03, 1, 0, 0, 0], [-.08, .12, 1, 0, 0, 0]]
 };

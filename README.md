@@ -14,7 +14,7 @@ A full-screen, music-reactive trip through space. Get the Android app to visuali
 | **Vinyl Saturn** | The rings are a 3D equalizer that plays like a record. Each ring is a pitch, and the bars trail around behind the needle. |
 | **Heart of a Star** | Each contour on the surface glows with its own pitch, and the corona flares with the spectrum. |
 | **The Cosmic Web** | A flight past thousands of galaxies strung along giant filaments. Beats race away down the threads. |
-| **Storm Nebula** | A flight through clouds, with lightning on the beat. |
+| **Storm Nebula** | A flight through banks of glowing gas. Each bank answers its own range of pitch, kicks light the clouds from inside, and snares strike lightning. |
 
 ## Android app
 

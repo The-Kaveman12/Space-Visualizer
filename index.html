@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Space Visualizer</title>
-<meta name="claude:search" content="A full-screen space music visualizer. Seven real-time scenes (black hole, wormhole, an endless zoom from planet to universe, ringed planet, star, cosmic web, nebula) react to music from the microphone, a song file or a built-in synth track. Drag to look around, tap for controls. Dark, glowing, WebGL audio visualizer.">
+<meta name="claude:search" content="A full-screen space music visualizer. Seven real-time scenes (black hole, wormhole, an endless zoom from planet to universe, ringed planet, star, cosmic web, nebula) react to music from the microphone, a song file or a built-in synth track. tap for controls. Dark, glowing, WebGL audio visualizer.">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
@@ -79,7 +79,7 @@ input[type=range]::-moz-range-track{height:5px;border-radius:3px;background:#fff
 input[type=range]::-moz-range-thumb{width:38px;height:26px;border:0;border-radius:13px;background:#fff}
 #syncbox{display:grid;gap:9px}#syncbox small{display:block;color:var(--dim);font-size:13px;min-height:19px;text-align:center;padding:0 16px 11px;margin-top:-5px}
 #tapbeat{min-height:78px;touch-action:none;border-radius:39px}
-#bar:has(#syncbox:not([hidden])) :is(#sensrow,#checkup),#syncbox:has(#syncask:not([hidden])) #setupagain{display:none}
+#bar:has(#syncbox:not([hidden])) #checkup,#syncbox:has(#syncask:not([hidden])) #setupagain{display:none}
 #checkup,#setupagain{justify-self:center;font-size:14px;min-height:44px;padding-inline:24px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 
@@ -169,7 +169,6 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
     <div class="two" id="syncask" hidden><button class="drop" id="syncno">No, try another</button><button id="syncyes" class="drop main">Yes, it matches</button></div>
     <button id="setupagain" class="drop quiet" hidden>Set up with clicks instead</button>
   </div>
-  <div id="sensrow" class="drop"><label for="sens">Sensitivity <input id="sens" type="range" min="-18" max="18" value="0" step="1"></label></div>
   <button id="checkup" class="drop quiet">Check my phone</button>
 </section>
 <section id="setup" class="page" hidden aria-label="Set up this device"><div>
@@ -195,7 +194,7 @@ body:has(#bar:not(.off)) #scale{visibility:hidden}
      hist(pitch, age) is how every scene turns sound into shape.
      ===================================================================== -->
 <script type="x-shader" id="common">
-uniform vec2 uRes, uLook; uniform float uOff;   // uOff: how far the centre has moved aside for a panel
+uniform vec2 uRes, uLook; uniform vec4 uShot, uForce; uniform float uOff;   // uLook, uShot: the camera's slow moves, see SHOTS. uOff: how far the centre has moved aside for a panel. uForce: how hard each of the last four kicks hit
 uniform float uTime, uFlow, uBass, uMid, uTreb, uLevel, uHead;
 uniform float uBeat, uGlow, uSnare, uHat;   // kick (movement), kick (light), snare, hi-hat: 1 on the hit, then fading
 uniform float uDrop, uRush, uTension;       // the drop itself, the high after it, the build-up before it
@@ -225,7 +224,7 @@ vec3 pal(float t){
 }
 
 void orbit(vec2 uv,float dist,float yaw,float pitch,float roll,float foc,out vec3 ro,out vec3 rd){
-  uv*=rot(roll+.010*uSway); yaw+=uLook.x+.022*uSway; pitch=clamp(pitch+uLook.y,-1.45,1.45);
+  uv=(uv+uShot.xy)*rot(roll+uShot.w+.010*uSway); dist*=uShot.z; yaw+=uLook.x+.022*uSway; pitch=clamp(pitch+uLook.y,-1.45,1.45);
   ro=dist*vec3(cos(pitch)*sin(yaw),sin(pitch),cos(pitch)*cos(yaw));
   vec3 f=-normalize(ro), r=normalize(cross(f,vec3(0,1,0))), u=cross(r,f);
   rd=normalize(f*foc+r*uv.x+u*uv.y);
@@ -279,7 +278,7 @@ vec3 scene(vec2 uv){
   orbit(uv,11.4-.35*uBeat-.7*uRush+1.*uTension,uTime*.045,.2+.1*sin(uTime*.07),.42+.12*sin(uTime*.05),1.42,ro,v);
   float far=dot(ro,v), in2=far*far-dot(ro,ro)+90.;            // empty space first: jump to where gravity matters
   if(in2<0.) return sky(v);
-  p=ro+v*(-far-sqrt(in2));
+  p=ro+v*max(0.,-far-sqrt(in2));
   vec3 L=cross(p,v), col=vec3(0); float h2=dot(L,L), T=1., near=99.; bool fell=false;
   for(int i=0;i<60;i++){
     float r2=dot(p,p), r=sqrt(r2);
@@ -305,132 +304,84 @@ vec3 scene(vec2 uv){
 </script>
 
 <script type="x-shader" id="s-worm">
-// A passage between the stars: a road of light winding through a canyon of glowing gas.
-// Where the gas parts you see what you are travelling past: ringed worlds, galaxies, stars.
-// The road is the song: bass in the middle, treble at the edges, the last seconds running ahead. Kick: a wave of light races up it.
-// Snare: lightning from the canyon wall. Hi-hats: the lamps along the edges. Melody: the light we follow. Build-up and drop: the far mouth opens and we go through.
-const float TUBE=5., SPAN=64.;
-vec2 path(float z){ return vec2(sin(z*.041)*8.+sin(z*.0173+1.)*8.+sin(z*.103+2.)*2.3,cos(z*.033)*5.2+sin(z*.057)*1.9+sin(z*.121)*.55); }
-vec2 slope(float z){ return vec2(cos(z*.041)*.328+cos(z*.0173+1.)*.138+cos(z*.103+2.)*.237,-sin(z*.033)*.172+cos(z*.057)*.108+cos(z*.121)*.067); }
-vec3 place(float n){ return hash3(vec3(n,7.,3.)); }                    // what waits at station n, and on which side
-float side(float n){ float a=.18+.75*place(n).x; return mod(n,2.)<.5?a:3.14159-a; }      // left or right, a little above the road
-float beat(float z,float z0){ float e=0.; for(int i=0;i<4;i++){ float g=uShock[i]; e+=exp(-pow((z-z0-3.5-g*(14.+34.*g))*(1.15-.75*g),2.))*(1.-g)*smoothstep(0.,.02,g); } return e; }
-const float HALF=2.3, LANES=14., CELL=.52, LOW=2.35;
-float ground(float z){ return path(z).y-LOW; }
-// Where the ray meets the road. It climbs and dips, so walk along until it is crossed, then close in.
-float road(vec3 ro,vec3 rd){
-  float t=.7, a=t, side0=ro.y+rd.y*t-ground(ro.z+rd.z*t); for(int i=0;i<26;i++){
-    t*=1.19; float d=ro.y+rd.y*t-ground(ro.z+rd.z*t); if(d*side0<0.){ float b=t; for(int k=0;k<5;k++){ float m=(a+b)*.5; if((ro.y+rd.y*m-ground(ro.z+rd.z*m))*side0>0.) a=m; else b=m; } return (a+b)*.5; }
-    a=t; if(t>66.) break;
+// Through a wormhole: a throat of bent space. Its wall is like flowing glass, and through it other skies are seen, smeared and folded by the curve.
+// The song streams along the wall as threads of starlight: pitch runs round the throat, the last seconds stretch ahead.
+// Kick: a ripple in space itself races ahead and bends everything it passes. Snare: a lens swells out of the wall, ringed by light. Hi-hats: passing stars.
+// Melody: a ribbon of light winding round the throat. Bass: the throat flexes. Build-up: it tightens and starlight stretches. Drop: it tears open.
+const float TUBE=5., OUTER=15.;
+vec2 path(float z){ return vec2(sin(z*.041)*7.+sin(z*.0173+1.)*9.+sin(z*.083+2.)*1.2,cos(z*.033)*7.+sin(z*.057)*2.8); }
+vec2 slope(float z){ return vec2(cos(z*.041)*.287+cos(z*.0173+1.)*.156+cos(z*.083+2.)*.100,-sin(z*.033)*.231+cos(z*.057)*.160); }
+vec4 lens[4];                                                           // where the snares' lenses are: direction, depth, strength
+float ripple(float ahead,float thin){ float e=0.; for(int i=0;i<4;i++){ float g=uShock[i]; if(g>=1.) continue; float x=(ahead-2.-g*(16.+34.*g))*(.75-.35*g)*thin; e+=exp(-x*x)*(1.-g)*smoothstep(0.,.03,g)*uForce[i]; } return e; }
+float throat(vec2 c,float z,float z0){                                  // how wide space is here. It is never round, and never still
+  float c2=c.x*c.x-c.y*c.y, s2=2.*c.x*c.y, c3=c.x*(4.*c.x*c.x-3.), s3=c.y*(3.-4.*c.y*c.y), p=z*.11+uTime*.31, q=z*.073-uTime*.23, ahead=z-z0;
+  float w=(.10+.09*uBass)*(c2*cos(p)+s2*sin(p))+(.07+.05*uMid)*(c3*cos(q)+s3*sin(q));          // nothing here may squeeze by the clock: a ring that slides past reads as a beat
+  w-=.20*ripple(ahead,1.)+.20*uTension*smoothstep(2.,16.,ahead)-.45*uDrop;
+  for(int i=0;i<4;i++){ if(lens[i].w<.004) continue; vec2 d=c-lens[i].xy; float y=(ahead-lens[i].z)*.30; w-=lens[i].w*exp(-dot(d,d)*4.5-y*y); }
+  return TUBE*(1.+w);
+}
+vec3 spiral(vec2 v,float h){
+  float r=length(v), a=atan(v.y,v.x), arm=pow(.5+.5*cos(a*2.-log(r+.04)*4.6+h*TAU),2.), dust=noise(vec3(v*6.,h*20.));
+  return (mix(mix(uC,uB,h),vec3(.8,.88,1.),.35)*(.12+2.*arm*(.35+dust))*exp(-r*3.)+vec3(1.,.86,.64)*(exp(-r*r*50.)*2.2+exp(-r*6.)*.5))*smoothstep(1.,.6,r);
+}
+vec3 beyond(vec2 c,float z,float z0,float px){                          // the skies on the other side of the glass
+  float a=atan(c.y,c.x)/TAU+.5, n=soft(vec3(c*1.7,z*.045)), n2=soft(vec3(c*3.1+5.,z*.10));
+  vec3 g=mix(mix(uA,uB,smoothstep(.35,.65,n2)),uC,smoothstep(.52,.72,n)*.7); vec3 col=g*pow(smoothstep(.36,.80,n),1.6)*(.35+1.1*n2)*1.25;
+  float near=exp(-px*3.), fine=mix(.5,noise(vec3(c*9.,z*.42)),near), finer=mix(.5,noise(vec3(c*21.+3.,z*.95)),near*near); col*=(.45+1.1*fine)*(.7+.6*finer);
+  col*=1.-.85*smoothstep(.49,.62,soft(vec3(c*2.4+9.,z*.07))+(fine-.5)*.16);           // dark lanes of dust
+  for(int k=0;k<2;k++){                                                  // its stars
+    float N=k==0?70.:150., L=k==0?1.5:.8; vec2 w=vec2(a*N,z/L), id=floor(w), v=fract(w); vec3 h=hash3(vec3(id,N+1.)); if(h.x>.13) continue;
+    v=(v-.3-.4*h.yz)*vec2(TAU*OUTER/N,L*.7); float q=max(.05+.05*h.z,px*.9); col+=mix(vec3(1.,.95,.88),pal(h.y),.35)*smoothstep(q,0.,length(v))*(.05/q)*(.3+1.8*h.z*h.z)*(.9+2.4*hist(h.y,0.)+4.*uHat*step(.75,fract(h.z*9.+uPick)));
   }
-  return 99.;
-}
-vec3 lanes(float x,float z,float z0,float up,float pix,out float a){               // one level of the road. up: how high above the ground, 0..1
-  float ax=abs(x)*LANES, id=floor(ax), h=hist((id+.5)/LANES,max(0.,floor(z/CELL)*CELL-z0)/54.); h*=h; vec2 c=vec2(fract(ax),fract(z/CELL));
-  float w=min(.45,pix*LANES/HALF*.7), wz=min(.45,pix*3.4), box=smoothstep(.07-w*.5,.10+w,c.x)*smoothstep(.93+w*.5,.90-w,c.x)*smoothstep(.06,.10+wz,c.y)*smoothstep(.94,.90-wz,c.y)*step(abs(x),1.);
-  vec3 t=mix(pal((id+.5)/LANES*.75+.04),vec3(1),.12+.25*h); a=0.;
-  if(up<.01){ float rn=hash(vec2(id*7.+sign(x),floor(z/CELL))), dust=smoothstep(.25,.75,noise(vec3(x*9.,z*1.3,4.)))*step(abs(x),1.);          // icy grit, as in Saturn's rings
-    a=(.35+.5*dust)*step(abs(x),1.03); return mix(vec3(.75,.8,.95),t,.6)*dust*(.05+.22*rn)*(.5+.5*box)+t*box*1.35*h; }
-  float top=h*.95; if(top<up) return vec3(0); a=box*.45; return t*box*(.10+.5*h*up+1.1*smoothstep(.17,0.,top-up));
-}
-vec3 galaxy(vec2 v,float tilt,float h){
-  v.y/=tilt; float r=length(v), a=atan(v.y,v.x), arm=pow(.5+.5*cos(a*2.-log(r+.04)*4.4+uTime*.05),2.), dust=noise(vec3(v*5.,h*20.));
-  return (mix(mix(uC,uB,h),vec3(.8,.88,1.),.3)*(.15+1.8*arm*(.4+dust))*exp(-r*2.7)+vec3(1.,.84,.6)*(exp(-r*r*40.)*2.+exp(-r*5.)*.5))*smoothstep(1.6,.9,r);
-}
-vec3 stations(vec3 ro,vec3 rd,float z0,out float hid){
-  vec3 c=vec3(0); hid=0.;
-  for(int i=1;i>=0;i--){
-    float n=floor((z0+8.)/SPAN)+float(i), z=(n+.62)*SPAN, kind=mod(n,3.), sa=side(n); vec3 h=place(n);
-    vec3 at=vec3(path(z)+vec2(cos(sa),sin(sa)*.8)*(kind<.5?15.:23.),z), o=at-ro; float b=dot(o,rd); if(b<0.) continue; vec3 m=ro+rd*b-at; float far=length(m), fog=exp(-b*.010);
-    if(kind<.5){
-      float R=6.2; vec3 L=normalize(vec3(-cos(sa)*.4,.55,-.75)), ax=normalize(vec3(.42,.85,.30)); float d=R*R-far*far;
-      float tr=dot(at-ro,ax)/dot(rd,ax); vec3 rp=ro+rd*tr-at; float rr=length(rp)/R, tp=b-sqrt(max(0.,d)); vec3 w=uB*exp(-max(0.,far-R)*1.5)*.30;
-      if(d>0.){ vec3 k=(ro+rd*tp-at)/R; float tb=fbm(k*vec3(2.,4.,2.)+n), lat=dot(k,ax)*3.4+(tb-.5)*1.1, day=smoothstep(-.12,.8,dot(k,L)), e=hist(clamp(abs(lat)*.28,0.,1.),0.);
-        w=mix(mix(uA,uC,smoothstep(.3,.7,noise(vec3(4.,lat*3.,n)))),vec3(1.,.95,.88),smoothstep(.55,.8,tb)*.5)*(.45+.6*noise(vec3(9.,lat*10.,n)))*day*1.1+pal(abs(lat)*.2)*e*e*(1.-day)*1.3+mix(uB,vec3(1),.4)*pow(1.-max(0.,dot(k,-rd)),3.)*(.10+day); hid=1.; }
-      if(tr>0.&&rr>1.35&&rr<2.35&&!(d>0.&&tr>tp)){ float f=rr-1.35, g=hist(f,.02), dn=smoothstep(.30,.62,noise(vec3(rr*17.,n,4.))); w=mix(w,mix(vec3(.9,.85,.78),pal(f),.5)*.55+pal(f)*g*g*2.,dn*.85); hid=max(hid,dn*.85); }
-      c=c*(1.-hid)+w*fog;
-    }else if(kind<1.5){ vec3 r=normalize(cross(vec3(0,1,0),rd)), u=cross(rd,r); c+=galaxy(vec2(dot(m,r),dot(m,u))*rot(h.y*6.)/12.,.35+.4*h.z,h.y)*(.8+1.1*hist(.35,0.))*fog; }
-    else { float k=far/b, an=atan(m.y,m.x); c+=mix(vec3(1.,.93,.82),uA,.3)*(.0014/(k*k+.0002)+exp(-k*8.)*(.30+.5*pow(noise(vec3(cos(an)*4.,sin(an)*4.,uTime*.3)),3.)))*(.7+.9*hist(.2,0.))*fog; }
+  for(int k=0;k<2;k++){                                                  // galaxies, drawn out along the way. Scattered unevenly and lit by their own note, or their passing would look like a rhythm
+    float zz=z/24.+float(k)*.37, iz=floor(zz); vec3 h=hash3(vec3(iz,float(k)*7.+3.,5.)), h2=hash3(vec3(iz,float(k)*5.+1.,9.)); if(h2.x>.72) continue; float da=(fract(a-h.x+.5)-.5)*TAU*OUTER; vec2 v=vec2(da,(fract(zz)-.32-.36*h2.y)*24.)*rot(h.y*3.)/(4.5+3.*h2.z); v.y*=1.5+h.y;
+    float note=hist(.1+.6*h.z,0.); col+=spiral(v,h.y)*(.30+2.6*note*note)*smoothstep(-2.,20.,z-z0);
   }
-  return c;
+  return col;
 }
-uniform sampler2D uCloud; vec4 soft4;
-// The canyon of gas, up to the road. Clouds are soft, so this runs at half size in a pass of its own.
-vec4 canyon(vec3 ro,vec3 rd,float z0,float ts){
-  vec3 col=vec3(0); float T=1.;
-  vec4 lately=max(1.-uSnap,0.), waves=max(1.-uShock,0.); float share=1./(1.+1.6*max(0.,dot(lately,vec4(1))-1.)), part=1./(1.+.9*max(0.,dot(waves,vec4(1))-1.));          // in a drum roll the strikes share their light
-  float t=6.; vec3 bolt[4]; for(int i=0;i<4;i++){ float id=uSnapId[i], z=z0+11.+7.*fract(id*7.); bolt[i]=vec3(path(z)+vec2((fract(id*3.)<.5?-1.:1.)*(HALF+1.),TUBE*.7),z); }
-  // The wall opens toward each station, well before we reach it. No more than two are in sight.
-  float span0=floor((z0+8.)/SPAN), s0=side(span0), s1=side(span0+1.); vec2 w0=vec2(cos(s0),sin(s0)*.8), w1=vec2(cos(s1),sin(s1)*.8); bool struck=min(min(uSnap.x,uSnap.y),min(uSnap.z,uSnap.w))<1.;
-  for(int i=0;i<34;i++){
-    float st=.40+t*.040; if(t>ts) break;
-    vec3 p=ro+rd*t; vec2 q=p.xy-path(p.z); float l=length(q), ahead=p.z-z0;
-    if(l>TUBE*.62){
-      vec2 n2=texture(uNoise,vec3(p.xy*.27,p.z*.24)/16.+.21).rg; float n=mix(n2.r,n2.g,.62);
-      float shell=smoothstep(TUBE*.62,TUBE*1.25,l)*smoothstep(TUBE*3.3,TUBE*1.9,l), sp=(p.z+8.)/SPAN, y1=(fract(sp)-.42)/.40, gap=smoothstep(1.,.45,abs(y1))*smoothstep(-.35,.55,dot(q/l,floor(sp)>span0?w1:w0)); float d0=n+.20*shell-.42*gap-.10*uDrop;
-      if(d0>.56){
-        vec2 n3=texture(uNoise,p*1.25/16.).rg-.5; d0+=n3.g*.13+n3.r*.12; if(ahead<34.) d0+=(noise(p*5.3)-.5)*.055; float d=smoothstep(.60,.72,d0)*shell*smoothstep(8.,17.,t);
-        if(d>.01){
-          float lit=clamp(.42+(n-mix(n2.r,soft(vec3((p.xy-q*.10)*.27,(p.z+2.2)*.24)+3.36),.62))*5.5,0.,1.5), a=atan(q.y,q.x), pitch=mir(a+p.z*.05), h=hist(pitch,ahead/50.); h*=h;
-          vec3 base=pal(n2.r*1.5+p.z*.006), e=base*(.030+.30*lit*lit*(.30+ahead*.020))+mix(base,vec3(1.,.9,.8),.35)*lit*(.95*h+1.25*part*beat(p.z,z0)*(1.-exp(-ahead*.3)));
-          if(struck) for(int k=0;k<4;k++){ float g=uSnap[k]; vec3 o=p-bolt[k]; e+=mix(uC,vec3(1),.5)*(1.-g)*(1.-g)*step(g,.999)*share*2.2/(1.+.22*dot(o,o)); }
-          e=mix(e,mix(mix(uB,uC,.4),vec3(1),.25)*.34,1.-exp(-ahead*ahead*.00042));          // distance dissolves into light
-          float al=1.-exp(-d*st*1.7); col+=T*al*e; T*=1.-al; if(T<.03) break;
-        }
-      }
-    }
-    t+=st; if(t>62.) break;
-  }
-  return vec4(col,T);
+float stars(float a,float z,float N,float len,float keep,float wa,float wz){             // starlight, stretched by our speed. wa, wz: one pixel, in cells
+  vec2 u=vec2(a*N,z/len);                                                // each lane out of step with the others, or stars pass in rings
+  u.y+=7.*hash(vec2(floor(u.x),N+3.)); vec2 id=floor(u), f=fract(u); vec3 h=hash3(vec3(id,N)); if(h.x>keep) return 0.;
+  float r=.055+.05*h.z, x=abs(f.x-.25-.5*h.y), w=max(r,wa), y=abs(f.y-.5), tail=smoothstep(.46,.10,y);
+  return smoothstep(w,0.,x)*(r/w)*tail*(.35+1.3*hist(h.y,0.)+4.*uHat*step(.72,fract(h.z*9.+uPick)));
 }
 vec3 scene(vec2 uv){
-  float z0=uFlow*6.; vec3 ro=vec3(path(z0),z0), f=normalize(vec3(path(z0+17.)-vec2(0.,.9),z0+17.)-ro), r=normalize(cross(vec3(0,1,0),f)), u=cross(f,r);
-  float bank=dot(slope(z0+10.)-slope(z0),vec2(1.,0.))*-1.1; uv*=rot(bank+.02*uSway);          // lean into the bends
-  vec3 rd=normalize(f*(1.05-.05*uBeat+.22*uTension-.22*uDrop)+r*uv.x+u*uv.y); rd.xz*=rot(uLook.x); rd.yz*=rot(uLook.y);
-  float pix=2./min(uRes.x,uRes.y), ts=road(ro,rd);
-#ifdef SOFT
-  float zr=ro.z+rd.z*ts; if(abs(ro.x+rd.x*ts-path(zr).x)>HALF*1.05) ts=99.;          // beside the road the clouds go on below it
-  soft4=canyon(ro,rd,z0,ts); return vec3(0);
-#else
-  // ---- the road
-  vec3 way=vec3(0); float solid=0.;
-  if(ts<70.){
-    float down=rd.y-slope(ro.z+rd.z*ts).y*rd.z, s=1.; down=min(abs(down),1.)*sign(down); if(abs(down)<.02) down=.02*sign(down+1e-6);
-    for(int i=7;i>=0;i--){                                                    // from the tops of the blocks down to the ground
-      float up=float(i)/8., t1=ts+(down<0.?1.:-1.)*-up*.8/abs(down); if(t1<.8||s<.05||abs(t1-ts)>ts*.5) continue; vec3 p=ro+rd*t1; float x=(p.x-path(p.z).x)/HALF, ahead=p.z-z0; if(abs(x)>1.7) continue;
-      float px=pix*t1/max(.15,abs(down)), fade=exp(-ahead*.028)*smoothstep(64.,42.,t1), near=.30+.70*smoothstep(1.5,13.,ahead), a; vec3 c=lanes(x,p.z,z0,up,pix*t1,a)*near;          // the blocks under us stay deep in colour: this close, they would strobe
-      if(i==0){
-        float run=beat(p.z,z0), rail=abs(abs(x)-1.04)*HALF, rw=max(.022,pix*t1*.8), lampz=fract(p.z/3.2)-.5, ln=floor(p.z/3.2), pick=step(.45,fract(hash(vec2(ln,sign(x)))*7.+uPick));
-        c+=pal(abs(x)*.7+.05)*run*(.20+.9*step(abs(x),1.))*.9+mix(uB,vec3(1),.35)*(exp(-rail*rail/(rw*rw))*.022/rw*(.9+2.2*run)*2.+exp(-rail*3.2)*(.10+.5*run));
-        float lp=length(vec2(rail,lampz*3.2)); c+=mix(uC,vec3(1),.45)*(.0045/(lp*lp+.004+px*px*.05))*(.18+3.2*uHat*pick);
-        a=max(a,exp(-rail*rail/(rw*rw))*.8);
-      }
-      way+=s*c*fade; s*=1.-a*fade;
-    }
-    solid=1.-s;
+  float z0=uFlow*7.; vec3 ro=vec3(path(z0),z0), f=normalize(vec3(path(z0+13.),z0+13.)-ro), r=normalize(cross(vec3(0,1,0),f)), u=cross(f,r);
+  uv*=rot(dot(slope(z0+10.)-slope(z0),vec2(1.,0.))*-1.3+.03*uSway+.12*sin(uTime*.11)+uShot.w);                      // lean into the bends
+  vec3 rd=normalize(f*(.80-.04*uBeat+.20*uTension-.22*uDrop)+r*uv.x+u*uv.y); rd.xz*=rot(uLook.x); rd.yz*=rot(uLook.y); float pix=2./min(uRes.x,uRes.y);
+  for(int i=0;i<4;i++){ float g=uSnap[i], id=uSnapId[i]*TAU; lens[i]=vec4(cos(id),sin(id),8.+7.*fract(uSnapId[i]*7.),g<1.?.42*smoothstep(0.,.06,g)*(1.-g)*(1.-g):0.); }
+  // ---- find the wall. In small steps: larger ones jump over sharp folds and tear the picture
+  float t=1., a0=0.; vec3 p; vec2 q; bool hit=false;
+  for(int i=0;i<52;i++){ p=ro+rd*t; q=p.xy-path(p.z); float l=length(q), d=throat(q/max(l,1e-3),p.z,z0)-l; if(d<0.){ hit=true; break; } a0=t; t+=max(d*.45,.03+.012*t); if(t>75.) break; }
+  if(hit) for(int k=0;k<5;k++){ float m=(a0+t)*.5; p=ro+rd*m; q=p.xy-path(p.z); float l=length(q); if(throat(q/max(l,1e-3),p.z,z0)<l) t=m; else a0=m; }
+  t=min(t,75.); p=ro+rd*t; q=p.xy-path(p.z); float l=max(length(q),1e-3), ahead=p.z-z0; vec2 c=q/l;
+  // ---- the bend of space here: slope of the wall, plus finer flowing ripples
+  float R=throat(c,p.z,z0), e=.05; vec2 ce=c*mat2(cos(e),-sin(e),sin(e),cos(e)); float side=sign(ce.x*-c.y+ce.y*c.x), Ra=(throat(ce,p.z,z0)-R)/e*side, Rz=(throat(c,p.z+.2,z0)-R)/.2;
+  float n0=noise(vec3(c*2.6,p.z*.16-uTime*.10)), na=noise(vec3(c*2.6+vec2(-c.y,c.x)*.35,p.z*.16-uTime*.10))-n0, nz=noise(vec3(c*2.6,p.z*.16-uTime*.10+.3))-n0;
+  vec3 er=vec3(c,0.), et=vec3(-c.y,c.x,0.), n=-normalize(er-et*(Ra/l+na*1.6)-vec3(0,0,1)*(Rz+dot(c,slope(p.z))+nz*1.1));
+  // ---- through the glass, to the sky beyond
+  vec3 d=refract(rd,n,.80); vec2 o=q; float A=max(dot(d.xy,d.xy),1e-4), B=dot(o,d.xy), s=min((-B+sqrt(max(B*B+A*(OUTER*OUTER-dot(o,o)),0.)))/A,60.); vec2 oq=o+d.xy*s; float graze=1.-abs(dot(n,rd));
+  vec3 col=beyond(normalize(oq),p.z+d.z*s*.55,z0,pix*(t+s))*(.55+.45*(1.-graze));
+  float fold=ripple(ahead,1.);
+  // ---- light caught in the wall: the song, stretched into threads
+  float wind=.060*sin(p.z*.10+2.1*c.x+1.3*sin(p.z*.047+2.*c.y)+uTime*.21)+.036*sin(p.z*.19-2.7*c.y+1.7*sin(p.z*.083+1.9*c.x)-uTime*.33)+.010*sin(p.z*.31+5.*sin(p.z*.053+2.*c.y)+3.3*c.x-2.1*c.y+uTime*.5)+.05*fold*sin(3.*c.x-2.*c.y), a=atan(c.y,c.x)/TAU+.5, tw=a+p.z*.0045+wind, pitch=abs(fract(tw)*2.-1.), dx=dFdx(tw), dy=dFdy(tw), dl=length(vec2(dx-round(dx),dy-round(dy))), wa=max(pix*t/(l*TAU),dl), age=clamp(ahead/60.,0.,.95), fade=exp(-ahead*.012);
+  vec3 th=vec3(0); for(int k=0;k<2;k++){
+    float N=k==0?46.:118., x=fract(tw)*N, id=floor(x), h=hist(clamp(abs((id+.5)/N*2.-1.),0.,1.),age); h*=h; float hs=hash(vec2(id,N)), gap=smoothstep(.46,.70,noise(vec3(hs*90.,p.z*.13+hs*40.,N*.1)));
+    float w=min(.10+.16*hs,dl*N*.018/pix+.002), ww=min(.5,max(w,dl*N*1.3)); th+=mix(pal(pitch*.8+.05),vec3(1),.10+.22*h)*smoothstep(ww,0.,abs(fract(x)-.5))*(w/ww)*gap*(.05+(k==0?2.1:1.15)*h);
   }
-  for(int i=0;i<4;i++){                                                       // lightning: from the wall down to the edge of the road
-    float g=uSnap[i]; if(g>=1.) continue; float id=uSnapId[i], zs=z0+10.+7.*fract(id*7.)-g*3., tb=(zs-ro.z)/rd.z; if(tb<0.||(tb>ts&&ts<70.)) continue;
-    vec3 p=ro+rd*tb; vec2 q=p.xy-path(zs); float sd=fract(id*3.)<.5?-1.:1., lean=1.3+2.2*fract(id*13.); vec2 A=vec2(sd*HALF*1.04,-LOW), B=vec2(sd*(HALF+lean),TUBE*1.05), D=B-A; float L=length(D), y=dot(q-A,D)/(L*L); if(y<-.02||y>1.02) continue;
-    float o=dot(q-A,vec2(-D.y,D.x))/L, sh=floor(g*8.)*3.7+id*40., zig=(abs(fract(y*3.+sh)-.5)*2.-.5)*.62+(abs(fract(y*8.+sh*1.7)-.5)*2.-.5)*.26+(abs(fract(y*21.+sh*2.3)-.5)*2.-.5)*.09, env=smoothstep(0.,.12,y)*smoothstep(1.,.85,y);
-    float d1=abs(o-zig*env), d2=abs(o-zig*env*.6-(y-.35)*1.5-(abs(fract(y*11.+sh)-.5)*2.-.5)*.2), lw=max(.020,pix*tb);
-    way+=mix(uC,vec3(1),.7)*(lw/(d1+lw)*exp(-d1*2.2)+step(.35,y)*.45*lw/(d2+lw)*exp(-d2*4.)*smoothstep(.95,.6,y))*(1.-g)*(1.-g)*7.;
-  }
-  // ---- the canyon, drawn beforehand at half size
-  vec4 gas=texture(uCloud,gl_FragCoord.xy/uRes); vec3 col=gas.rgb+gas.a*way; float T=gas.a*(1.-solid);
-  // ---- outside, and the far mouth
-  if(T>.03){
-    float hid; vec3 st=stations(ro,rd,z0,hid); col+=T*(st+sky(rd)*1.3*(1.-hid));
-    vec3 e=normalize(vec3(path(z0+58.),z0+58.)-ro); float md=length(rd-e), mr=.045+.11*uTension+.6*uDrop, k=md/mr; vec3 x=rd-e; float ma=atan(dot(x,u),dot(x,r));
-    vec3 other=mix(uC,vec3(1.,.95,.88),.45)*(.35+1.3*exp(-k*k*5.))+pal(k*.4+.5)*pow(.5+.5*cos(ma*2.+log(k+.1)*4.-uTime*.4),2.)*.9;
-    col+=T*(other*smoothstep(1.05,.9,k)*(.9+.5*uBass+.8*uTension)+mix(uC,vec3(1),.5)*exp(-abs(k-1.)*7.)*.6+mix(uB,vec3(1),.35)*exp(-md*5.)*(.30+.35*uBass));
-  }
-  // ---- the light we follow
-  float an=-2.2+4.4*uTune.x+.25*sin(uTime*.5), zz=z0+14.; vec3 g=vec3(path(zz)+vec2(sin(an),-cos(an))*1.9,zz)-ro; float b=dot(g,rd), dl=length(rd*b-g)/14.; float on=.40+1.2*uTune.y+.4*uMid;
-  col+=mix(vec3(1.,.95,.86),uA,.25)*on*(.00010/(dl*dl+.00006)+.0010/(dl+.015));
-  for(int i=1;i<8;i++){ float k=float(i)*.5; vec3 s=vec3(path(zz-k)+vec2(sin(an-.06*k),-cos(an-.06*k))*(1.9+.03*k),zz-k)-ro; float bb=dot(s,rd), ds=length(rd*bb-s)/length(s); col+=mix(uA,vec3(1),.2)*on*.00005/(ds*ds+.00005)*exp(-k*.6); }
-  return col;
-#endif
+  col+=th*fade;
+  float len=1.4+5.*uTension+3.*uRush; col+=vec3(1.,.96,.9)*stars(fract(tw),p.z,90.,len,.12,wa*90.,0.)*1.8*fade;
+  // ---- melody: a ribbon winding round the throat
+  float ra=uTune.x*.9+.05+ahead*.012+.03*sin(ahead*.25-uTime*1.3), da=abs(fract(a-ra+.5)-.5)*TAU*l, rw=max(.05,pix*t); col+=mix(vec3(1.,.93,.8),uC,.3)*(rw/(da+rw)*exp(-da*1.6))*(.10+1.5*uTune.y)*smoothstep(1.,6.,ahead)*exp(-ahead*.03);
+  // ---- caustics: light gathers where space folds
+  float crest=ripple(ahead,3.2+14./(1.+max(ahead,0.))); col=col*(1.+.5*fold)+mix(uB,vec3(1),.6)*crest*crest*(.15+1.3*n0*n0)*1.1*fade;
+  for(int i=0;i<4;i++){ vec2 dd=c-lens[i].xy; float y=(ahead-lens[i].z)*.30, k=sqrt(dot(dd,dd)*4.5+y*y), g=uSnap[i], ring=1.05+.35*g; col+=mix(uC,vec3(1),.6)*exp(-pow((k-ring)*9.,2.))*lens[i].w*3.2*(.5+n0); }
+  // ---- where we are heading: another galaxy, seen through the whole length of the throat
+  vec3 ex=normalize(vec3(path(z0+46.),z0+46.)-ro), x=rd-ex; float md=length(x), mr=.105+.10*uTension+.7*uDrop, k=md/mr, ma=atan(dot(x,u),dot(x,r));
+  float arm=pow(.5+.5*cos(ma*2.+log(k+.06)*3.6-uTime*.5+.4*n0),2.), h0=hist(clamp(k*.45,0.,1.),0.);
+  vec3 other=vec3(1.,.95,.86)*(3.2*exp(-k*k*26.)+.7*exp(-k*4.))+mix(pal(k*.35+.45),vec3(1),.2)*arm*(.75+1.8*h0)*exp(-k*1.1)*(.5+n0)+mix(uB,uC,.4)*.07;
+  col=mix(col,other,(1.-exp(-pow(max(ahead-9.,0.)/27.,2.)))*(1.-.25*fold));
+  return col+mix(uB,vec3(1),.4)*exp(-md*4.5)*(.16+.16*uBass+.3*uTension);
 }
 </script>
 
@@ -875,14 +826,15 @@ void main(){
 // darker and back. Only when a large part does so more than about three times a second are the peaks there held down.
 uniform sampler2D uT,uG1,uAvg,uWas; uniform float uDt,uGlow; out vec4 o;          // r: last turning point, g: direction, b: recent turns, a: how much to hold back
 void main(){
-  vec2 cell=gl_FragCoord.xy/GUARD; vec3 c=vec3(0); for(int i=0;i<16;i++) c+=texture(uT,cell+(vec2(i%4,i/4)-1.5)/4./GUARD).rgb; c=c/16.+texture(uG1,cell).rgb*.4;
+  vec2 cell=gl_FragCoord.xy/GUARD; vec3 c=vec3(0); for(int i=0;i<100;i++) c+=min(texture(uT,cell+(vec2(i%10,i/10)-4.5)/10./GUARD).rgb,4.); c=c/100.+          // the whole cell, so thin lines sweeping by don't count as flashes
+    texture(uG1,cell).rgb*.4;
   c*=1.75/(1.+4.4*dot(texture(uAvg,vec2(.5)).rgb,vec3(.333)))*(.93+.10*uGlow); c=1.-exp(-c*1.25); c=mix(c,c*c*(3.-2.*c),.45);
-  float L=pow(dot(c,vec3(.25,.65,.1)),2.1); vec4 w=texture(uWas,cell); float d=L-w.r, dir=abs(d)>.08&&min(L,w.r)<.8?sign(d):0.;
+  float L=pow(dot(c,vec3(.25,.65,.1)),2.1); vec4 w=texture(uWas,cell); float d=L-w.r, dir=abs(d)>.10&&min(L,w.r)<.8?sign(d):0.;
   w.b*=exp(-uDt/.55); if(dir!=0.&&dir!=w.g) w.b+=1.;
   if(dir!=0.) w.g=dir; if(d*w.g>0.||w.g==0.) w.r=L;
-  float near=0.; for(int i=0;i<9;i++) near+=texture(uWas,cell+(vec2(i%3,i/3)-1.)*1.3/GUARD).a/9.;
-  float area=0.; for(int i=0;i<64;i++) area+=smoothstep(2.4,3.2,texture(uWas,(vec2(i%8,i/8)+.5)/8.).b)/64.;          // a small flickering patch is fine, a large one is not
-  float want=smoothstep(2.0,3.2,w.b)*smoothstep(.16,.32,area); w.a=mix(near,want,1.-exp(-uDt/(want>near?.10:.7))); o=w;
+  float near=0., busy=w.b*.2; for(int i=0;i<9;i++){ vec4 b=texture(uWas,cell+(vec2(i%3,i/3)-1.)*1.5/GUARD); near+=b.a/9.; busy+=b.b*.8/9.; }          // smooth across cells, so the map never shows
+  float area=0.; for(int i=0;i<64;i++) area+=smoothstep(2.7,3.5,texture(uWas,(vec2(i%8,i/8)+.5)/8.).b)/64.;          // a small flickering patch is fine, a large one is not
+  float want=smoothstep(1.9,3.3,busy)*smoothstep(.12,.34,area); w.a=mix(near,want,1.-exp(-uDt/(want>near?.10:.7))); o=w;
 }
 </script>
 <script type="x-shader" id="post-f">
@@ -923,7 +875,7 @@ void main(){
   if(uKal>.001){ float r=length(q),a=atan(q.y,q.x)+uTime*.06,s=3.14159265/3.; a=abs(mod(a,s)-s*.5)-uTime*.03;
     vec2 k=vec2(cos(a),sin(a))*r; k=abs(mod(k+fit,4.*fit)-2.*fit)-fit; q=mix(q,k,uKal); }
   // Small, quick moves only: anything larger smears the picture. The scenes carry the beat in light and shape.
-  q*=1.-.022*uBeat-.07*uTension+.03*uDrop; float tw=.018*uTwist; q*=mat2(cos(tw),-sin(tw),sin(tw),cos(tw));
+  q*=.965-.022*uBeat-.07*uTension+.03*uDrop; float tw=.018*uTwist; q*=mat2(cos(tw),-sin(tw),sin(tw),cos(tw));
   float r=length(q)+1e-4; vec2 d=q/r;
   for(int i=0;i<4;i++){ float g=uShock[i],x=(r-g*2.4)*6.; q+=d*x*exp(-x*x)*.022*(1.-g)*(1.-uCalm); }
   vec2 p=st(q); vec3 c;
@@ -1016,7 +968,7 @@ class Engine {
     const ease = (a, x, tau) => a + (x - a) * (1 - Math.exp(-dt / tau)), learning = this.hold > 0 || this.age < .4, out = { t, events: [] };
     let all = 0, low = 0, high = 0;
     for (let i = 0; i < 64; i++) { const p = 10 ** (db[i] / 10); all += p; if (i < 15) low += p; else if (i > 42) high += p; }
-    const loud = 10 * Math.log10(all + 1e-14), silent = loud < this.gate + 6;
+    out.low = 10 * Math.log10(low + 1e-14); const loud = 10 * Math.log10(all + 1e-14), silent = loud < this.gate + 6;
     this.loudRef = loud > this.loudRef ? ease(this.loudRef, loud, .15) : silent ? this.loudRef : this.loudRef - dt * (learning ? 14 : .5);
 
     // Each band against its own recent peak. Slow to forget, so a breakdown really looks empty.
@@ -1178,11 +1130,12 @@ class Pattern {
 /* Shows the engine's findings at the moment the listener hears them.
    delay > 0: the app hears the music before the ear does (Bluetooth), so everything waits its turn.
    delay < 0: the app is behind the ear, so steady beats are fired from the tempo instead of the sound. */
+const ACC = [4, .72, .97, .9];         // how fast the loudest hit is forgotten; share of it needed on the beat, off it, without a beat
 class Stage {
   constructor(gate){
     this.engine = new Engine(gate); this.frames = []; this.queue = []; this.kicks = []; this.onsets = [];
     this.now = 0; this.plan = { kick: new Pattern(), snare: new Pattern() }; this.lastGlow = -9; this.lastKick = -9;
-    Object.assign(this, { spec: new Float32Array(64), bass: 0, mid: 0, treb: 0, level: 0, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, hits: {}, silent: true });
+    Object.assign(this, { spec: new Float32Array(64), bass: 0, mid: 0, treb: 0, level: 0, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, force: 0, hits: {}, silent: true });
   }
   hear(t, db){
     const f = this.engine.push(t, db); this.frames.push(f); this.gap = Math.max((this.gap || 0) * .999, t - (this.heardAt ?? t)); this.count = (this.count || 0) + 1; this.heardAt = t; if (this.frames.length > 200) this.frames.shift();
@@ -1192,25 +1145,43 @@ class Stage {
     this.hits[name] = Math.max(this.hits[name] || 0, power); this[name] = Math.max(this[name], power);
     if (name === 'kick' && this.now - this.lastGlow > .34) { this.glow = power; this.lastGlow = this.now; }   // under three bright pulses a second
   }
+  /* Every bass note moves the bass. Only an accent, a hit that stands out from its neighbours the way a foot would tap it,
+     may send a ring across the picture. On a steady beat that is one per beat; off the beat it has to be louder. */
+  accent(t, power, early){
+    const T = this.engine.tempo, A = this.acc ??= { top: 0, at: -9 }, gone = t - A.at; if (gone < .28) return;
+    A.top = Math.max(power, A.top * Math.exp(-Math.min(4, t - (A.seen ?? t)) / ACC[0])); A.seen = t;
+    const sure = T.sure > .55 && T.period, x = sure ? (t - .008 - T.next) / T.period : 0, off = sure ? Math.abs(x - Math.round(x)) * T.period : 1;
+    if (power < A.top * (off < .055 ? ACC[1] : sure ? ACC[2] : ACC[3])) return;
+    A.at = t; this.hits.accent = Math.min(1, power); A.early = early; this.force = early ? Math.min(1, Math.max(0, (power - .6) / .3)) : 0;
+  }
+  /* How hard the last accent really hit: how far the low end rises out of what was there, and how near it comes to the loudest
+     of the last seconds. It takes a tenth of a second to know, so a ring starts on time and grows as this does. */
+  weigh(f){
+    const W = this.lows ??= []; W.push([f.t, f.low]); while (f.t - W[0][0] > 4) W.shift();
+    const A = this.acc; if (!A || A.early || f.t < A.at - .02 || f.t > A.at + .12) return;
+    let dip = 1e9, crest = -1e9, top = -1e9; for (const [t, x] of W) { if (t > A.at - .12 && t <= A.at + .01) dip = Math.min(dip, x); if (t < A.at - .05) crest = Math.max(crest, x); else top = Math.max(top, x); }
+    const k = (x, a, b) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); }; const rise = top - dip; if (A.for !== A.at) { A.for = A.at; A.usual = Math.max(6, (A.usual || 6) * .94, A.rise || 0); A.rise = 0; }          // the strongest rises of this song so far, slowly forgotten
+    A.rise = Math.max(A.rise, Math.min(24, rise)); this.force = Math.max(this.force, k(rise, 3, 8) * k(rise / A.usual, .35, .75) * (crest < -1e8 ? 1 : k(top - crest, -15, -6)));
+  }
   tick(now, delay){
     const dt = Math.min(.1, Math.max(0, now - this.now)); this.now = now; this.hits = {};
     const fade = (x, tau) => x * Math.exp(-dt / tau), ease = (a, x, tau) => a + (x - a) * (1 - Math.exp(-dt / tau));
     this.kick = fade(this.kick, .13); this.glow = fade(this.glow, .15); this.snare = fade(this.snare, .11); this.hat = fade(this.hat, .06);
     this.drop = fade(this.drop, 1.1); this.rush = Math.max(0, this.rush - dt / 12);
     const at = now - Math.max(0, delay), S = this.spec; let peak = null, last = null; if (!this.silent && this.lastFrame && now - this.lastFrame > .09) { this.bass = fade(this.bass, .12); this.mid = fade(this.mid, .12); this.treb = fade(this.treb, .12); }   // the feed stalled: let go, don't freeze
-    while (this.frames.length && this.frames[0].t <= at) { last = this.frames.shift(); peak ??= new Float32Array(64); for (let i = 0; i < 64; i++) peak[i] = Math.max(peak[i], last.spec[i]); }
+    while (this.frames.length && this.frames[0].t <= at) { last = this.frames.shift(); this.weigh(last); peak ??= new Float32Array(64); for (let i = 0; i < 64; i++) peak[i] = Math.max(peak[i], last.spec[i]); }
     for (let i = 0; i < 64; i++) S[i] = Math.max(peak ? peak[i] : 0, S[i] * Math.exp(-dt * (peak ? 11 : 3)));
     if (last) { this.lastFrame = now; this.bass = ease(this.bass, last.bass, last.bass > this.bass ? .012 : .07); this.mid = ease(this.mid, last.mid, .04); this.treb = ease(this.treb, last.treb, .03); this.level = ease(this.level, last.level, .15); this.tension = last.tension; this.silent = last.silent; }
 
     const T = this.engine.tempo, lead = Math.min(.32, Math.max(0, -delay));
     for (const name of ['kick', 'snare']) {                              // running late: lead with the pattern
       const P = this.plan[name], power = P.look(now, lead, T, this.silent); if (!power) continue;
-      this.strike(name, power); if (name === 'kick') this.lastKick = now;
+      this.strike(name, power); if (name === 'kick') { this.lastKick = now; this.accent(now + lead, power, true); }
     }
     while (this.queue.length && this.queue[0].t <= at) {
       const e = this.queue.shift(); if (at - e.t > .25) continue;
       if (this.plan[e.type]?.shown(e.t)) continue;                       // already on screen, right on time
-      if (e.type === 'kick') this.lastKick = now;
+      if (e.type === 'kick') { this.lastKick = now; this.accent(e.t, e.power); }
       this.strike(e.type, e.power); if (e.type === 'drop') { this.rush = 1; this.strike('kick', 1); this.lastGlow = now + .7; }   // the drop is its own flash
     }
   }
@@ -1287,7 +1258,7 @@ let onSound = null;                    // also handed every slice of sound while
 const phone = window.SpaceAudio;      // present only inside the Android app, which hears the phone's own output
 let phoneReply = null;
 const audio = {
-  ctx: null, analyser: null, stop: null, kind: null, sens: +(store.get('sens') ?? 0),
+  ctx: null, analyser: null, stop: null, kind: null,
   stage: new Stage(-84), clock: () => performance.now() / 1000, quiet: 0, late: 0,
   route: { id: 'here', name: 'This device', latency: 0, bluetooth: false, volume: -1 }, routeAt: 0,
   boosted: false, spec: new Float32Array(BANDS), bass: 0, mid: 0, treb: 0, level: 0, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, hits: {},
@@ -1336,7 +1307,7 @@ const audio = {
   },
   async demo(){ await this.open(); this.use('demo', synth(this.ctx, this.analyser)); },
 
-  gate(){ return (this.fromApp() ? -76 : -84) - this.sens; },
+  gate(){ return this.fromApp() ? -76 : -84; },
   fromApp(){ return this.kind === 'direct' || this.kind === 'capture'; },
 
   /* New sound since the last call, each piece stamped with the time it was captured. */
@@ -1372,10 +1343,10 @@ const audio = {
       const G = this.stage; G.engine.gate = this.gate();
       for (const f of this.pull(now)) { G.hear(f.t, f.db); onSound?.(f); }
       G.tick(now, this.delay());
-      for (const k of ['spec', 'bass', 'mid', 'treb', 'level', 'tension', 'kick', 'glow', 'snare', 'hat', 'drop', 'rush', 'hits']) this[k] = G[k];
+      for (const k of ['spec', 'bass', 'mid', 'treb', 'level', 'tension', 'kick', 'glow', 'snare', 'hat', 'drop', 'rush', 'force', 'hits']) this[k] = G[k];
     } else {                                              // idle: a slow breath behind the start screen
       for (let i = 0; i < BANDS; i++) this.spec[i] = .4 + .25 * Math.sin(now * .9 + i * .35) * Math.sin(now * .37 + i * .13);
-      Object.assign(this, { bass: .15, mid: .15, treb: .15, level: .25, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, hits: {} });
+      Object.assign(this, { bass: .15, mid: .15, treb: .15, level: .25, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, force: 0, hits: {} });
     }
     this.quiet = ['mic', 'direct', 'capture'].includes(this.kind) && this.level < .03 ? this.quiet + dt : 0;
   }
@@ -1425,7 +1396,7 @@ function synth(ctx, out){
 /* =============================== GRAPHICS =============================== */
 const SCENES = [
   { id: 's-hole', name: 'Singularity',   dust: 900,  pal: 0 },
-  { id: 's-worm', name: 'Wormhole',      dust: 500, soft: true,    pal: 1 },
+  { id: 's-worm', name: 'Wormhole',      dust: 0,      pal: 1 },
   { id: 's-zoom', name: 'Edge of Everything', dust: 350, pal: 2, back: true },
   { id: 's-ring', name: 'Vinyl Saturn',  dust: 700,  pal: 2 },
   { id: 's-star', name: 'Heart of a Star', dust: 900, pal: 3 },
@@ -1469,16 +1440,14 @@ const vertexCommon = src('common').replace('out vec4 outColor;', '');
 /* Starts whatever a scene needs. */
 function prepare(s){
   if (s.prog || s.begun) return;
-  const full = flags => HEAD + flags + src('common') + (s.with ? src(s.with) : '') + src(s.id) + '\nvoid main(){ vec3 c=scene((gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y)+vec2(uOff,0)); outColor=' + (flags ? 'clamp(soft4,0.,30.)' : 'vec4(clamp(c,0.,30.),1.)') + '; }';
-  s.begun = [begun(FULL, full(''))]; if (s.soft) s.begun.push(begun(FULL, full('#define SOFT\n')));       // soft: a part of the scene that is drawn beforehand, at half size
+  s.begun = [begun(FULL, HEAD + src('common') + (s.with ? src(s.with) : '') + src(s.id) + '\nvoid main(){ vec3 c=scene((gl_FragCoord.xy*2.-uRes)/min(uRes.x,uRes.y)+vec2(uOff,0)); outColor=vec4(clamp(c,0.,30.),1.); }')];
   if (s.with) s.begun.push(begun(HEAD + vertexCommon + src(s.with) + src(s.with + '-v'), HEAD + src(s.with + '-f')));
 }
 const ready = s => !!s.prog || !!s.begun && s.begun.every(done);
-function sceneProgram(s){ if (!s.prog) { prepare(s); const [a, b] = s.begun.map(finish); s.prog = a; s[s.soft ? 'softProg' : 'pointProg'] = b; s.begun = null; if (s.with) placeGalaxies(s); prime(s); } return s.prog; }
+function sceneProgram(s){ if (!s.prog) { prepare(s); const [a, b] = s.begun.map(finish); s.prog = a; s.pointProg = b; s.begun = null; if (s.with) placeGalaxies(s); prime(s); } return s.prog; }
 /* A driver often finishes compiling on first use. Make that first use invisible. */
 function prime(s){
-  size(cloud, cloud.w || 2, cloud.h || 2); size(tiny, 4, 4); gl.bindFramebuffer(gl.FRAMEBUFFER, tiny.fbo); gl.viewport(0, 0, 4, 4); gl.disable(gl.BLEND);
-  if (s.softProg) { common(s.softProg, 4, 4); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  size(tiny, 4, 4); gl.bindFramebuffer(gl.FRAMEBUFFER, tiny.fbo); gl.viewport(0, 0, 4, 4); gl.disable(gl.BLEND);
   common(s.prog, 4, 4); gl.drawArrays(gl.TRIANGLES, 0, 3); if (s.pointProg) points(s, s.pointProg, s.points, 4, 4);
 }
 const galaxies = gl.createVertexArray();
@@ -1530,22 +1499,22 @@ function size(t, w, h){
   params(gl.TEXTURE_2D, gl.LINEAR, gl.CLAMP_TO_EDGE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
 }
-const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target(), eye = target(), tiny = target(), f1 = target(), f1b = target(), gas = target(), guard = [target(), target()], cloud = target();
+const main = target(), g1 = target(), g1b = target(), g2 = target(), g2b = target(), eye = target(), tiny = target(), f1 = target(), f1b = target(), gas = target(), guard = [target(), target()];
 const bind = (unit, tex, kind = gl.TEXTURE_2D) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, tex); };
 
 const view = {
   scene: 0, want: 0, warp: 0, warpDir: 0, paletteShift: +(store.get('palette') ?? 0),
   colors: PALETTES[0].map(c => [...c]), auto: true, sceneAge: 0, kal: 0, kalOn: false,
   calm: store.get('calm') === '1' || (store.get('calm') === null && matchMedia('(prefers-reduced-motion:reduce)').matches),
-  look: [0, 0], vel: [0, 0], idle: 9, time: 20, flow: 5, shocks: [1, 1, 1, 1], shockI: 0, snaps: [1, 1, 1, 1], snapI: 0, shockIds: [.1, .4, .6, .9], snapIds: [.2, .5, .7, .95], pick: 0, tune: [.5, 0, .5], sway: 0, phase: 0, lastSnap: 9,
+  look: [0, 0], shot: [0, 0, 1, 0], shotT: 0, time: 20, flow: 5, shocks: [1, 1, 1, 1], shockI: 0, force: [1, 1, 1, 1], weigh: -1, snaps: [1, 1, 1, 1], snapI: 0, shockIds: [.1, .4, .6, .9], snapIds: [.2, .5, .7, .95], pick: 0, tune: [.5, 0, .5], sway: 0, phase: 0, lastSnap: 9,
   row: 0, rowT: 0, spin: 1, twist: 0, speed: .3, punch: 0, lastShock: 9, dropPal: 0, pixels: 500000, avg: 16
 };
 try { if (sessionStorage.getItem('sv-gentle')) view.pixels = 60000; } catch {}   // the graphics chip gave up last time
-try { const q = JSON.parse(store.get('quality-2') || '{}'); for (const s of SCENES) if (q[s.id]?.length === 2 && q[s.id][0] >= 50000) s.budget = q[s.id]; if (SCENES[0].budget && view.pixels > 60000) view.pixels = SCENES[0].budget[0]; } catch {}
+try { const q = JSON.parse(store.get('quality-3') || '{}'); for (const s of SCENES) if (q[s.id]?.length === 2 && q[s.id][0] >= 50000) { s.budget = q[s.id]; s.kept = [...s.budget]; } if (SCENES[0].budget && view.pixels > 60000) view.pixels = SCENES[0].budget[0]; } catch {}
 const rowBuf = new Uint8Array(BANDS);
 /* Every hit gets a place of its own. Steps of the golden ratio never land near the last one. */
 let places = Math.random(); const place = () => places = (places + .618034) % 1;
-function shock(){ view.lastShock = 0; view.shocks[view.shockI] = 0; view.shockIds[view.shockI] = place(); view.shockI = (view.shockI + 1) % 4; }
+function shock(){ view.lastShock = 0; view.weigh = -1; view.force[view.shockI] = 1; view.shocks[view.shockI] = 0; view.shockIds[view.shockI] = place(); view.shockI = (view.shockI + 1) % 4; }
 function snap(){ view.lastSnap = 0; view.snaps[view.snapI] = 0; view.snapIds[view.snapI] = place(); view.snapI = (view.snapI + 1) % 4; }
 /* The melody: the pitch that stands out most between the bass and the cymbals. */
 function follow(dt){
@@ -1562,11 +1531,30 @@ function swing(dt){
   v.hold = (v.hold || 0) + ((sure ? Math.min(1, audio.level * 2) : 0) - (v.hold || 0)) * (1 - Math.exp(-dt / 1.5)); v.sway = Math.sin(v.phase * Math.PI) * v.hold;
 }
 
+/* The camera. It is never steered: it glides through a loop of framings chosen for each scene, always moving, never stopping or cutting.
+   Each framing: turn, height, distance, subject's place across and up, tilt. Distance counts where the camera circles a subject. */
+const SHOTS = {
+  's-hole': [[0, 0, 1, 0, 0, 0], [.45, .30, .90, 0, .12, .10], [.80, .02, .78, .22, .02, -.22], [.35, -.19, .82, -.16, -.10, -.42], [-.25, .10, 1.10, 0, 0, -.15], [-.55, .48, .98, .06, -.06, .16]],
+  's-worm': [[0, 0, 1, 0, 0, 0], [.10, .07, 1, 0, 0, .30], [-.06, .11, 1, 0, 0, .75], [-.13, -.05, 1, 0, 0, .35], [.05, -.10, 1, 0, 0, -.25]],
+  's-zoom': [[0, 0, 1, 0, 0, 0], [.10, .08, 1, 0, 0, 0], [-.08, .12, 1, 0, 0, 0], [-.11, -.08, 1, 0, 0, 0], [.07, -.11, 1, 0, 0, 0]],
+  's-ring': [[0, 0, 1, 0, 0, 0], [.40, .26, .94, .05, .06, .12], [.75, -.12, .84, -.14, .04, .26], [.30, -.24, .92, .12, -.06, .06], [-.30, .12, 1.08, 0, 0, -.14], [-.55, .42, 1.0, 0, -.05, .05]],
+  's-star': [[0, 0, 1, 0, 0, 0], [.45, .20, .88, .12, .10, .14], [.70, -.12, .76, .26, -.08, .28], [.10, -.26, 1.02, -.08, .05, .05], [-.45, .10, 1.18, 0, 0, -.16], [-.60, .30, .84, -.22, .06, -.05]],
+  's-web':  [[0, 0, 1, 0, 0, 0], [.24, .10, 1, 0, 0, 0], [.10, .20, 1, 0, 0, 0], [-.22, .04, 1, 0, 0, 0], [-.12, -.16, 1, 0, 0, 0]],
+  's-neb':  [[0, 0, 1, 0, 0, 0], [.17, .08, 1, 0, 0, 0], [.05, -.10, 1, 0, 0, 0], [-.18, -.03, 1, 0, 0, 0], [-.08, .12, 1, 0, 0, 0]]
+};
+const GLIDE = 15;                                        // seconds from one framing to the next
+function film(dt){
+  const v = view, L = SHOTS[SCENES[v.scene].id], n = L.length; v.shotT += dt / GLIDE * (v.calm ? .6 : .85 + .3 * v.tune[2]);
+  const i = Math.floor(v.shotT), f = v.shotT - i, [a, b, c, d] = [-1, 0, 1, 2].map(k => L[((i + k) % n + n) % n]);
+  const at = b.map((_, k) => b[k] + .5 * f * (c[k] - a[k] + f * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + f * (3 * (b[k] - c[k]) + d[k] - a[k]))));      // one smooth curve through all framings
+  v.look[0] = at[0]; v.look[1] = at[1]; v.shot = [-at[3], -at[4], at[2], at[5]];
+}
+
 /* Each scene starts its journey from the beginning and keeps the resolution it proved it can run at. */
 function arrive(){
   const v = view, old = SCENES[v.scene], s = SCENES[v.scene = v.want];
-  old.budget = [v.pixels, pace.half]; [v.pixels, pace.half] = s.budget ?? [clamp(v.pixels, 50000, 900000), pace.half && v.pixels < LOW]; pace.gpu = pace.late = pace.seen = pace.since = pace.wait = 0; pace.ceiling = HIGH;
-  v.flow = 5; captionFor(s);
+  old.budget = [v.pixels, pace.half]; [v.pixels, pace.half] = s.budget ?? [clamp(v.pixels, 50000, 900000), pace.half && v.pixels < LOW]; pace.gpu = pace.late = pace.seen = pace.since = pace.still = pace.wait = pace.good = 0; pace.ceiling = HIGH;
+  v.flow = 5; v.shotT = 0; captionFor(s);
 }
 /* A line of plain text that puts a size on what you are looking at. */
 const SPAN = [7.2, 12.95, 17.98, 20.98, 26.94];           // log10 of the view's width in metres: planet, solar system, 100 light-years, galaxy, observable universe
@@ -1604,7 +1592,7 @@ const travelling = () => SCENES[view.scene].id === 's-zoom' && view.sceneAge < 1
 const sideways = matchMedia('(orientation:landscape) and (max-height:560px)');
 function step(dt){
   const v = view, a = audio; a.update(dt);
-  v.time += dt; v.sceneAge += dt; v.idle += dt; v.undrawn = (v.undrawn || 0) + dt;
+  v.time += dt; v.sceneAge += dt; v.undrawn = (v.undrawn || 0) + dt;
   // On its side, the phone shows panels on the right. The scene glides over so its heart stays in the open part.
   const open = sideways.matches && (!start.classList.contains('gone') ? start.querySelector('.go') : !bar.classList.contains('off') ? bar : null);
   v.off = (v.off || 0) + ((open ? open.offsetWidth / innerHeight : 0) - (v.off || 0)) * (1 - Math.exp(-dt * 7)); if (Math.abs(v.off) < .0005) v.off = 0;
@@ -1614,7 +1602,8 @@ function step(dt){
   v.speed += (want - v.speed) * (1 - Math.exp(-dt / (want > v.speed ? .16 : .45)));
   v.flow += dt * v.speed; v.punch += (a.kick - v.punch) * (1 - Math.exp(-dt / (a.kick > v.punch ? .012 : .03)));
   v.lastShock += dt;
-  if (a.hits.kick > .5 && v.lastShock > (v.calm ? .8 : .26)) shock();
+  if (a.hits.accent && v.lastShock > (v.calm ? .8 : .26)) { shock(); v.weigh = (v.shockI + 3) % 4; v.force[v.weigh] = 0; }
+  if (v.weigh >= 0) { v.force[v.weigh] = Math.max(v.force[v.weigh], a.force); if (v.lastShock > .13) v.weigh = -1; }
   v.lastSnap += dt; if (a.hits.snare > .3 && v.lastSnap > (v.calm ? .6 : .11)) snap(); if (a.hits.hat) v.pick = Math.random(); follow(dt); swing(dt);
   if (a.hits.snare) { v.spin = -v.spin; } v.twist = v.spin * a.snare * g;
   if (a.hits.drop) onDrop();
@@ -1636,11 +1625,7 @@ function step(dt){
   const pal = PALETTES[(SCENES[v.scene].pal + v.paletteShift + v.dropPal) % PALETTES.length], k = 1 - Math.exp(-dt * (a.drop > .3 ? 14 : 3.5));
   for (let c = 0; c < 3; c++) for (let j = 0; j < 3; j++) v.colors[c][j] += (pal[c][j] - v.colors[c][j]) * k;
   v.kal += ((v.kalOn ? 1 : 0) - v.kal) * (1 - Math.exp(-dt * 6));
-  if (!dragging) {
-    for (const j of [0, 1]) { v.look[j] += v.vel[j] * dt; v.vel[j] *= Math.exp(-dt * 2.5); }
-    if (v.idle > 4) for (const j of [0, 1]) v.look[j] *= Math.exp(-dt * .5);
-  }
-  v.look[1] = clamp(v.look[1], -1.3, 1.3);
+  film(dt);
 }
 
 function music(u){
@@ -1651,14 +1636,14 @@ function music(u){
 }
 function common(P, w, h){
   const v = view, a = audio, u = P.u; gl.useProgram(P.p);
-  gl.uniform2f(u.uRes, w, h); gl.uniform2f(u.uLook, v.look[0], v.look[1]);
+  gl.uniform2f(u.uRes, w, h); gl.uniform2f(u.uLook, v.look[0], v.look[1]); gl.uniform4fv(u.uShot, v.shot); gl.uniform4fv(u.uForce, v.force);
   gl.uniform1f(u.uTime, v.time); gl.uniform1f(u.uFlow, v.flow);
   gl.uniform1f(u.uBass, a.bass); gl.uniform1f(u.uMid, a.mid); gl.uniform1f(u.uTreb, a.treb); gl.uniform1f(u.uLevel, a.level);
   music(u);
   gl.uniform1f(u.uHead, (v.row - .5 + v.rowT) / HISTORY);
   gl.uniform3fv(u.uA, v.colors[0]); gl.uniform3fv(u.uB, v.colors[1]); gl.uniform3fv(u.uC, v.colors[2]);
   gl.uniform4fv(u.uShock, v.shocks);
-  gl.uniform1i(u.uHist, 0); gl.uniform1i(u.uNoise, 1); if (u.uCloud) { gl.uniform1i(u.uCloud, 5); bind(5, cloud.tex); }
+  gl.uniform1i(u.uHist, 0); gl.uniform1i(u.uNoise, 1);
   bind(0, histTex); bind(1, noiseTex, gl.TEXTURE_3D);
 }
 function blur(from, to, dx, dy, cut){
@@ -1677,7 +1662,6 @@ function draw(){
   size(g1, ...q(3)); size(g1b, ...q(3)); size(g2, ...q(9)); size(g2b, ...q(9)); size(eye, 1, 1);
 
   gl.disable(gl.BLEND); const s = SCENES[v.scene];
-  if (s.softProg) { size(cloud, w + 1 >> 1, h + 1 >> 1); gl.bindFramebuffer(gl.FRAMEBUFFER, cloud.fbo); gl.viewport(0, 0, cloud.w, cloud.h); common(s.softProg, cloud.w, cloud.h); gl.drawArrays(gl.TRIANGLES, 0, 3); }
   gl.bindFramebuffer(gl.FRAMEBUFFER, main.fbo); gl.viewport(0, 0, w, h); common(sceneProgram(s), w, h); gl.drawArrays(gl.TRIANGLES, 0, 3);
   const crisp = [[s.dust && dustP, s.dust], [s.points && s.pointProg, s.points]].filter(x => x[0]), folded = v.kal > .01;
   if (folded) for (const [P, n] of crisp) points(s, P, n, w, h);          // the kaleidoscope folds the stars too
@@ -1747,7 +1731,10 @@ function panes(W, H, dpr, stars){
 
 /* Pacing. An even rhythm matters more than a high number, so frames are shown on a fixed beat: every refresh on
    a 60 Hz screen, every second one at 120. Resolution is set from how long the graphics chip really takes, with room
-   to spare. A scene that can't stay sharp at 60 a second runs at a steady 30 instead of turning to mush. */
+   to spare. A scene that can't stay sharp at 60 a second runs at a steady 30 instead of turning to mush.
+   Two traps: an idle chip clocks itself down, so an easy picture can look slow and never be allowed to sharpen. That is
+   why, when no frame is late, a sharper picture is simply tried. And on the start screen the chip is cold and also draws
+   the glass, so nothing measured there is held against a scene. */
 const LOW = 230000, HIGH = 2000000;
 const pace = { hz: 60, gaps: [], every: 1, half: false, count: 0, gpu: 0, late: 0, seen: 0, since: 0, timer: gl.getExtension('EXT_disjoint_timer_query_webgl2'), asked: [] };
 function clockIn(){
@@ -1763,25 +1750,37 @@ function refresh(gap){                                   // learn the screen's o
   if (1000 / g > 50) P.hz = hz; P.every = Math.max(1, Math.round(P.hz / 60 - .1));
 }
 const beatMs = () => 1000 / pace.hz * pace.every * (pace.half ? 2 : 1);
-function setPixels(x){ view.pixels = Math.round(clamp(x, 50000, HIGH)); pace.gpu = 0; pace.late = pace.seen = 0; pace.since = 0; remember(); }
-function remember(){ const s = SCENES[view.scene]; s.budget = [view.pixels, pace.half]; try { store.set('quality-2', JSON.stringify(Object.fromEntries(SCENES.filter(s => s.budget).map(s => [s.id, s.budget])))); } catch {} }
+function setPixels(x){ view.pixels = Math.round(clamp(x, 50000, HIGH)); pace.gpu = 0; pace.late = pace.seen = pace.since = pace.still = 0; if (!opening()) remember(); }
+const opening = () => !start.classList.contains('gone') || performance.now() - (pace.opened ?? -1e9) < 4000;
+function opened(){                                       // the start screen has just closed: back to what this scene can really do
+  const P = pace, s = SCENES[view.scene]; start.classList.add('gone'); P.opened = performance.now(); if (s.budget) [view.pixels, P.half] = s.budget; else if (view.pixels > LOW) P.half = false;
+  P.gpu = P.late = P.seen = P.since = P.still = P.wait = P.good = 0; P.ceiling = HIGH;
+}
+function remember(){
+  const s = SCENES[view.scene]; s.budget = [view.pixels, pace.half]; if (!pace.half || !s.kept || s.kept[1]) s.kept = [Math.max(view.pixels, s.kept ? s.kept[0] * .8 : 0), pace.half]; else s.kept = [...s.budget];      // one bad spell doesn't spoil the next start
+  try { store.set('quality-3', JSON.stringify(Object.fromEntries(SCENES.filter(s => s.kept).map(s => [s.id, s.kept])))); } catch {}
+}
 function tune(ms){
   const v = view, P = pace, room = beatMs(); if (v.warp > 0 || ms > 1000) return;
   v.avg += (Math.min(ms, 250) - v.avg) * .06; P.since += ms; P.seen++; if (ms > room * 1.45) P.late++;
-  if (P.since < 700 || P.seen < 8) return;
+  P.still = (P.still || 0) + ms; if (P.still < 600) { P.late = P.seen = P.since = P.gpu = 0; return; }          // a chip needs a moment to change gear
+  if (P.since < (opening() ? 2000 : 700) || P.seen < 8) return;
   if (!bar.classList.contains('off') && P.late / P.seen < .5) { P.late = P.seen = P.since = 0; return; }      // glass is on screen for a moment: no reason to change the scene
-  const missed = P.late / P.seen, slow = P.gpu ? P.gpu > room * .8 : missed > .12, awful = missed > .5;
-  if (slow || awful) {
-    const k = clamp(P.gpu ? room * .58 / P.gpu : .7, .45, .85), next = v.pixels * k; P.ceiling = v.pixels * (P.gpu ? .9 : .8); P.wait = 0;
-    if (next < LOW && !P.half) { P.half = true; P.fell = performance.now(); setPixels(Math.max(LOW, next * 1.7)); } else setPixels(next);
+  const missed = P.late / P.seen, early = opening(), slow = P.gpu ? P.gpu > room * .8 && missed > .02 || missed > .15 : missed > .12, awful = missed > .5;
+  if (early ? awful : slow || awful) {
+    if (!start.classList.contains('gone') && !P.half && v.pixels > LOW) { P.half = true; setPixels(v.pixels); return; }          // behind the start screen a sharp picture matters more than a fast one
+    const back = P.good && missed < .5 ? P.good : 0, k = clamp(P.gpu ? room * .62 / P.gpu : .7, .45, .85), next = back || v.pixels * k; P.good = 0;
+    if (!early) { P.ceiling = back ? back * 1.04 : v.pixels * .9; P.patience = P.wait < 60000 ? Math.min((P.patience || 22500) * 2, 360000) : 45000; P.wait = 0; }
+    if (next < LOW && !P.half) { P.half = true; P.again = P.fell && performance.now() - P.fell < 4e5 ? Math.min((P.again || 60000) * 2, 6e5) : 60000; P.fell = performance.now(); setPixels(Math.max(LOW, next * 1.7)); } else setPixels(next);
     return;
   }
-  if (P.since < 2600) return;
-  P.wait = (P.wait || 0) + P.since; if (P.wait > (P.gpu ? 45000 : 120000)) P.ceiling = HIGH;          // conditions change: try again now and then
-  const spare = P.gpu ? P.gpu < room * .42 : missed < .02, top = Math.min(P.ceiling || HIGH, HIGH);
+  const easy = P.gpu && P.gpu < room * .42; if (P.since < (easy ? 1200 : 2600)) return;
+  P.wait = (P.wait || 0) + P.since; if (P.wait > (P.gpu ? P.patience || 45000 : 120000)) P.ceiling = HIGH;          // conditions change: try again now and then
+  const spare = P.gpu ? easy || missed < .02 && P.gpu < room * .88 && P.still > 3000 : missed < .02, top = Math.min(P.ceiling || HIGH, HIGH);
   // Back to 60: by the graphics clock if there is one, otherwise by trying it once there is clear headroom.
-  if (spare && P.half && (P.gpu ? P.gpu * 1.15 < room * .29 : v.pixels > LOW * 1.9 && performance.now() - (P.fell ?? -1e9) > 60000)) { P.half = false; setPixels(v.pixels); }
-  else if (spare && v.pixels * 1.1 < top) setPixels(Math.min(top, v.pixels * (P.gpu ? clamp(room * .55 / P.gpu, 1.1, 1.5) : 1.2)));
+  if (spare && P.half && (P.gpu && P.gpu * 1.15 < room * .29 || v.pixels > LOW * 1.9 && P.still > 6000 && performance.now() - (P.fell ?? -1e9) > (P.again || 60000))) { const easy60 = P.gpu && P.gpu * 1.15 < room * .29; P.half = false; setPixels(easy60 ? v.pixels : v.pixels * .5); }
+  else if (spare && v.pixels * 1.05 < top) { P.good = v.pixels; setPixels(Math.min(top, v.pixels * (easy ? clamp(room * .55 / P.gpu, 1.1, 2) : P.gpu ? 1.25 : 1.2))); }
+  else if (!early && P.still > 8000 && SCENES[v.scene].budget?.[0] !== v.pixels) remember();
   P.late = P.seen = 0; P.since = 0;
 }
 
@@ -1798,14 +1797,14 @@ function loop(now){
 }
 
 function quietHelp(){
-  if (audio.kind === 'mic') return "I can't hear any music. Turn it up and play through the speaker, or raise Sensitivity.";
+  if (audio.kind === 'mic') return "I can't hear any music. Turn it up and play through the speaker.";
   if (!phone.playing()) return 'Nothing is playing yet. Start a song in your music app, then come back here.';
   return audio.kind === 'direct' ? "Music is playing, but this phone isn't sharing it. Tap, choose Change music, then try Backup listening."
     : 'This music app blocks listening. Tap, choose Change music, then try the microphone.';
 }
 
 /* =============================== CONTROLS =============================== */
-let dragging = null, barUntil = 0;
+let barUntil = 0;
 const bar = $('bar'), start = $('start');
 const pools = [[start, '#start .drop'], [bar, '#bar .drop'], [$('toast'), '#toast']].map(([el, q]) => ({ el, drops: [...document.querySelectorAll(q)].map(el => ({ el, fill: 0 })) }));
 function nameScene(i){
@@ -1829,7 +1828,7 @@ for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, lift
 function groove(el){
   const at = v => (v - el.min) / (el.max - el.min) * 100 + '%'; el.style.setProperty('--z', at(0)); el.style.setProperty('--v', at(+el.value));
 }
-for (const [id, notch] of [['sens', 2], ['offset', 25]]) {
+for (const [id, notch] of [['offset', 25]]) {
   const el = $(id); let was = 0, finger = false; el.addEventListener('pointerdown', () => finger = true); addEventListener('pointerup', () => finger = false); addEventListener('pointercancel', () => finger = false);
   el.addEventListener('input', () => {
     if (finger && Math.abs(+el.value) <= notch / 2) el.value = 0; groove(el);
@@ -1840,20 +1839,14 @@ function swatch(){ view.colors.forEach((c, i) => { const m = Math.max(...c, .01)
 const showBar = (ms = 5000) => { bar.classList.remove('off'); barUntil = performance.now() + ms; };
 function hideSoon(){ if (!bar.classList.contains('off') && performance.now() > barUntil && !bar.contains(document.activeElement?.matches?.(':focus-visible') ? document.activeElement : null)) bar.classList.add('off'); }
 
-canvas.addEventListener('pointerdown', e => { dragging = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: e.timeStamp }; try { canvas.setPointerCapture(e.pointerId); } catch {} });
-canvas.addEventListener('pointermove', e => {
-  if (dragging?.id !== e.pointerId) return;
-  const s = 3.2 / Math.min(innerWidth, innerHeight), dx = e.clientX - dragging.x, dy = e.clientY - dragging.y, dt = Math.max(8, e.timeStamp - dragging.t) / 1000;
-  dragging.moved += Math.abs(dx) + Math.abs(dy); if (dragging.moved < 8) return;
-  view.look[0] -= dx * s; view.look[1] += dy * s; view.vel = [clamp(-dx * s / dt, -4, 4), clamp(dy * s / dt, -4, 4)];
-  dragging.x = e.clientX; dragging.y = e.clientY; dragging.t = e.timeStamp; view.idle = 0;
-});
-const release = e => {
-  if (dragging?.id !== e.pointerId) return; const tap = dragging.moved < 8; dragging = null; view.idle = 0;
-  if (!tap || e.type === 'pointercancel' || !audio.kind) return;
+// A tap shows or hides the controls and sends out a shockwave. The camera isn't steered: see SHOTS.
+let touch = null;
+canvas.addEventListener('pointerdown', e => { touch = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointercancel', () => touch = null);
+canvas.addEventListener('pointerup', e => {
+  const t = touch; touch = null; if (t?.id !== e.pointerId || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 16 || !audio.kind) return;
   shock(); if (bar.classList.contains('off')) showBar(); else bar.classList.add('off');
-};
-canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
+});
 for (const e of ['pointerdown', 'input']) bar.addEventListener(e, () => showBar($('syncask').hidden ? 7000 : 1e9));
 
 let wake;
@@ -1872,13 +1865,13 @@ async function begin(fn, msg){
       : e.name === 'NotFoundError' ? 'No microphone found. Choose song files instead.' : 'That didn\'t start. Try another option.');
     toast(m, 7000); return;
   }
-  start.classList.add('gone'); view.sceneAge = 0; keepAwake(); showBar(4500); toast(msg);
+  opened(); view.sceneAge = 0; keepAwake(); showBar(4500); toast(msg);
 }
-$('mic').onclick = () => begin(() => audio.mic(), 'Listening. Tap for controls, drag to look around.');
-$('tab').onclick = () => begin(() => audio.tab(), 'Tap for controls, drag to look around.');
-$('demo').onclick = () => begin(() => audio.demo(), 'Tap for controls, drag to look around.');
+$('mic').onclick = () => begin(() => audio.mic(), 'Listening. Tap for controls.');
+$('tab').onclick = () => begin(() => audio.tab(), 'Tap for controls.');
+$('demo').onclick = () => begin(() => audio.demo(), 'Tap for controls.');
 $('pick').onclick = () => $('file').click();
-$('file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) begin(() => audio.files(f), 'Tap for controls, drag to look around.'); };
+$('file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) begin(() => audio.files(f), 'Tap for controls.'); };
 $('tab').hidden = !navigator.mediaDevices?.getDisplayMedia || matchMedia('(pointer:coarse)').matches;
 
 if (phone) {
@@ -1887,8 +1880,8 @@ if (phone) {
   $('mic').classList.remove('main'); $('mic').textContent = 'Use the microphone';
   $('pick').textContent = 'Song files'; $('demo').textContent = 'Built-in track';
   $('hint').textContent = 'Hears what your phone plays, headphones included. Android calls this the microphone permission. Contains flashing light.';
-  $('direct').onclick = () => begin(() => audio.fromPhone('direct'), 'Listening. Tap for controls, drag to look around.');
-  $('capture').onclick = () => begin(() => audio.fromPhone('capture'), 'Listening. Tap for controls, drag to look around.');
+  $('direct').onclick = () => begin(() => audio.fromPhone('direct'), 'Listening. Tap for controls.');
+  $('capture').onclick = () => begin(() => audio.fromPhone('capture'), 'Listening. Tap for controls.');
   window.onSpaceAudio = r => {
     if (phoneReply) { phoneReply(r); phoneReply = null; }
     else if (r === 'stopped' && !setup.on && (audio.kind === 'direct' || audio.kind === 'capture')) { audio.kind = audio.stop = null; start.classList.remove('gone'); toast('Listening stopped.'); }
@@ -1953,7 +1946,6 @@ $('checkcopy').onclick = async () => {
     const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); toast(ok ? 'Copied.' : 'Copying is blocked here. Take a screenshot instead.'); }
 };
 $('source').onclick = () => { start.classList.remove('gone'); bar.classList.add('off'); };
-$('sens').value = audio.sens; groove($('sens')); $('sens').oninput = e => { audio.sens = +e.target.value; store.set('sens', audio.sens); };
 press('calm', view.calm); nameScene(0);
 /* Sync: tap along, or nudge by hand. Remembered for each speaker or pair of headphones. */
 let taps = [], choices = [];
@@ -2009,7 +2001,7 @@ function finishSetup(){
   setOffset((setup.delay - audio.known()) * 1000); store.set(setupKey(), '1');
   if (audio.kind === 'direct') store.set('sync-capture-' + audio.route.id, Math.round(clamp(setup.delay, -.4, .65) * 1000));      // Backup listening is off by the same amount
   offerNothing(); endSetup(`${audio.route.name} is set up. Now start your music.`);
-  if (!start.classList.contains('gone')) { start.classList.add('gone'); view.sceneAge = 0; keepAwake(); }
+  if (!start.classList.contains('gone')) { opened(); view.sceneAge = 0; keepAwake(); }
 }
 function endSetup(say){
   if (phone?.clicks) phone.clicks(false); setup.on = false; setup.step = ''; setup.run = null; onSound = null; $('setup').hidden = true; audio.quiet = -8;
@@ -2061,7 +2053,7 @@ if (!SCENES[0].budget && view.pixels > 60000) {
   // Two sizes, so the fixed cost of asking cancels out and only the cost of drawing is left.
   const px = HDR ? new Float32Array(4) : new Uint8Array(4), test = target(), time = n => {
     let best = 1e9; size(test, n, n);
-    for (let i = 0; i < 4 && (i < 2 || best < 60); i++) {
+    const from = performance.now(); for (let i = 0; i < 4 && (i < 2 || best < 60) || best < 60 && performance.now() - from < 130; i++) {      // long enough for the chip to wake up
       const t = performance.now(); gl.bindFramebuffer(gl.FRAMEBUFFER, test.fbo); gl.viewport(0, 0, n, n); common(SCENES[0].prog, n, n); gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, HDR ? gl.FLOAT : gl.UNSIGNED_BYTE, px); if (i) best = Math.min(best, performance.now() - t);
     }
@@ -2078,7 +2070,7 @@ function warmUp(){
   if (next) setTimeout(warmUp, 350);
 }
 setTimeout(warmUp, 1500);
-window.viz = { audio, view, step, draw, go, shock, SCENES, pace, tune, refresh, beatMs, sceneProgram, arrive, caption, pause(){ running = false; } };
+window.viz = { audio, view, step, draw, go, shock, SCENES, pace, tune, opened, shots: SHOTS, refresh, beatMs, sceneProgram, arrive, caption, pause(){ running = false; } };
 requestAnimationFrame(t => {
   last = t; loop(t); document.body.classList.add('lit'); start.removeEventListener('click', window.early); if (phone) console.warn('ready');
   const id = window.early.id; if (id) { $(id).style.opacity = ''; $(id).click(); }

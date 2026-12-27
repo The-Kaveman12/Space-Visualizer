@@ -76,7 +76,7 @@ button() {   # text, then a fallback height in pixels
 }
 for _ in 1 2 3; do
   sleep 12                                         # let the controls hide themselves, so the next tap shows them
-  adb shell input tap 540 500; sleep 2; adb shell input tap 540 $((H - 395)); sleep 3      # Sync
+  adb shell input tap 540 500; sleep 2; adb shell input tap 540 $((H - 244)); sleep 3      # Sync, in the row above Check my phone
   adb shell input tap 540 $((H - 96)); sleep 3; adb shell input tap 540 $((H / 2 + 94))      # Set up with clicks, Play the clicks
   wait_for "clicks started" 6 && break
   button "Close" 500                               # a tap landed late and opened the check page

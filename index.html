@@ -1911,7 +1911,7 @@ function checkup(ms){
   }
   P.line.push({ t: now, bass: a.bass, kick: a.hits.kick, snare: a.hits.snare, drop: a.hits.drop }); while (P.line.length && now - P.line[0].t > 8) P.line.shift();
   if (performance.now() - P.drawn < 250) return; P.drawn = performance.now();
-  const c = $('beatline'), g = c.getContext('2d'), W = c.width = c.clientWidth * 2, H = c.height; g.clearRect(0, 0, W, H);
+  const c = $('beatline'), g = c.getContext('2d'), W = c.clientWidth * 2, H = c.height; if (c.width !== W) c.width = W; g.clearRect(0, 0, W, H);
   g.fillStyle = '#ffb27a66'; for (const p of P.line) { const x = W * (1 - (now - p.t) / 8); g.fillRect(x, H * (1 - p.bass * .8), W / 300, H * p.bass * .8); }
   for (const p of P.line) { const x = W * (1 - (now - p.t) / 8); if (p.snare) { g.fillStyle = '#6fd3ff'; g.fillRect(x - 2, 0, 4, H * .22); } if (p.kick) { g.fillStyle = '#fff'; g.fillRect(x - 2, H * (1 - .55 * p.kick), 4, H); } if (p.drop) { g.fillStyle = '#ff4a3d'; g.fillRect(x - 5, 0, 10, H); } }
   let about = {}; try { about = JSON.parse(phone?.about?.() || '{}'); } catch {}

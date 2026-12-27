@@ -10,7 +10,7 @@ A full-screen, music-reactive trip through space. Get the Android app to visuali
 | --- | --- |
 | **Singularity** | A black hole with real light bending. Sound spreads outward through the glowing disc, and bass fires up the polar jets. |
 | **Wormhole** | The tunnel walls are your song: pitch runs around the tunnel, and the last two seconds stretch out ahead. |
-| **Edge of Everything** | An endless pull-back from a planet to its solar system, star cluster, galaxy and the whole universe, then around again. Every kick throws you further out, and a caption shows how wide the view is. Distances between stages are compressed. |
+| **Edge of Everything** | An endless pull-back from a planet to its solar system, star cluster, galaxy and the whole universe, then around again. Every kick throws you further out. Distances between stages are compressed. |
 | **Vinyl Saturn** | The rings are a 3D equalizer that plays like a record. Each ring is a pitch, and the bars trail around behind the needle. |
 | **Heart of a Star** | Each contour on the surface glows with its own pitch, and the corona flares with the spectrum. |
 | **The Cosmic Web** | A flight past thousands of galaxies strung along giant filaments. Beats race away down the threads. |

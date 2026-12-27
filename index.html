@@ -565,7 +565,7 @@ vec3 field(vec2 uv,float Z,float gal,float pix){
     float u=Z*1.5+float(j)*.5, ph=fract(u), k=exp(ph*1.9), show=sin(ph*3.14159); show*=show; vec2 g=uv*k*4.6+float(j)*17.3+floor(u)*7.1, id=floor(g); vec3 h=hash3(vec3(id,float(j)+3.));
     vec2 o=fract(g)-.5-(h.yz-.5)*.7; float big=step(h.x,.06), w=max(.026+.05*big,pix*k*4.6*.9); o*=rot(h.y*6.3); o.y*=1.+gal*1.6*h.z; float d=dot(o,o)/(w*w);
     float s=hist(h.y,0.); c+=mix(vec3(1.,.96,.9),pal(h.z),.35+.3*gal)*step(h.x,.38)*show*(exp(-d)*(.10+.9*pow(h.y,6.)+1.3*s*s+.4*uHat*step(.75,h.z))+gal*big*exp(-d*.13)*.25);
-    vec2 n=texture(uNoise,vec3(uv*k*.75+float(j)*3.1,6.)/16.).rg; float m=n.g*n.g; c+=mix(uA,uC,smoothstep(.38,.62,n.r))*show*m*m*n.g*(.7+.6*uMid);
+    vec2 n=texture(uNoise,vec3(uv*k*.75+float(j)*3.1,6.)/16.).rg; float m=n.g*n.g; c+=mix(uA,uC,smoothstep(.38,.62,n.r))*show*m*m*n.g*(.28+.35*uMid)*(.3+1.6*texture(uNoise,vec3(uv*k*3.3+n*2.,9.)/16.).g);
   }
   return c;
 }
@@ -575,48 +575,70 @@ vec4 planet(vec2 q,float px,float x){
   float a=smoothstep(R+px,R-px,r);
   if(a>0.){
     vec3 n=vec3(q,sqrt(max(0.,R*R-r*r)))/R, m=n; m.xz*=rot(turn(x)); vec3 mc0=m-CITY; float home=exp(-dot(mc0,mc0)*26.), surge=0., gone=length(mc0); for(int i=0;i<4;i++){ float g=uShock[i]; surge+=exp(-pow((gone-g*1.5)*7.,2.))*(1.-g); }
-    float h=fbm(m*2.3+4.)+.10*noise(m*34.)-.05+.13*home, day=smoothstep(-.12,.45,dot(n,L)), land=smoothstep(.515,.535,h);
-    float w=fbm(m*1.7+vec3(uTime*.02,0,9.)), cl=(1.-home)*smoothstep(.5,.74,fbm(m*vec3(3.4,5.4,3.4)+w*2.6+vec3(uTime*.03,0,0))+.05*noise(m*40.));
-    vec3 sea=mix(vec3(.01,.07,.26),vec3(.02,.33,.48),smoothstep(.38,.52,h)), soil=mix(vec3(.13,.30,.09),vec3(.55,.38,.18),smoothstep(.55,.68,h));
-    vec3 c=mix(sea,soil,land); vec3 H=normalize(L+vec3(0,0,1)); c+=(1.-land)*vec3(1.,.9,.7)*pow(max(0.,dot(n,H)),60.)*.9;
-    c=mix(c,vec3(1.),cl*.88)*day*1.35;
+    vec3 lm=L; lm.xz*=rot(turn(x)); float ndl=dot(n,L), day=smoothstep(-.10,.30,ndl), fine=smoothstep(.012,.002,px);
+    float rough=noise(m*34.)*.6+noise(m*83.)*.4*fine, h=fbm(m*2.3+4.)+.10*rough-.05+.13*home, land=smoothstep(.518,.528,h);
+    float hill=noise(m*13.)*.6+noise(m*29.)*.3+noise(m*71.)*.16*fine, hill2=noise((m+lm*.012)*13.)*.6+noise((m+lm*.012)*29.)*.3+noise((m+lm*.010)*71.)*.16*fine;
+    float w=fbm(m*1.7+vec3(uTime*.02,0,9.)); vec3 cm=m*vec3(3.4,5.4,3.4)+w*2.6+vec3(uTime*.03,0,0); float puff=.13*(noise(m*42.+w*6.)-.5)+.09*(noise(m*101.)-.5)*fine;
+    float cl=(1.-home)*smoothstep(.49,.70,fbm(cm)+puff), shade=(1.-home)*smoothstep(.47,.72,fbm(cm+lm*vec3(3.4,5.4,3.4)*.028)+.5*puff);          // the clouds, and the shadow they throw
+    float lat=abs(m.y), wet=noise(m*3.7+11.)+.35*(rough-.5), ice=smoothstep(.80,.86,lat+.16*(hill-.5)), high=smoothstep(.60,.76,h+.22*(hill-.5));
+    vec3 sea=mix(vec3(.003,.022,.085),vec3(.012,.16,.24),smoothstep(.43,.522,h)), soil=mix(mix(vec3(.20,.155,.10),vec3(.36,.29,.19),rough),vec3(.035,.085,.022)*(.7+.8*rough),smoothstep(.36,.52,wet)*(1.-smoothstep(.10,.32,abs(lat-.40))*.55));
+    soil=mix(soil,vec3(.20,.16,.13)*(.6+.9*rough),high*.8); soil*=clamp(1.+(hill-hill2)*9.,.25,2.1);
+    vec3 c=mix(sea,soil,land); c=mix(c,vec3(.80,.86,.92)*clamp(1.+(hill-hill2)*4.,.5,1.4),max(ice,high*smoothstep(.55,.8,lat+.3*hill)));
+    vec3 sunlight=mix(vec3(1.,.52,.28),vec3(1.,.97,.92),smoothstep(-.04,.20,ndl)), H=normalize(L+vec3(0,0,1)); float wave=max(0.,dot(n,H));
+    c*=1.-.62*shade*(1.-cl); c=mix(c,vec3(.93,.95,1.)*(.55+.55*clamp(.5+(cl-shade)*1.6,0.,1.)),cl*.94);
+    c=(c*1.75+(1.-land)*(1.-cl)*(vec3(1.,.86,.62)*(pow(wave,220.)*2.6+pow(wave,26.)*.22)))*day*sunlight;
     // The city. Every light is a universe like ours: close up a globe of threads, from afar an amber lamp, one and the same thing.
     vec3 g=m*52., id=floor(g), hv=hash3(id); float hc=hv.x, ld=length(fract(g)-.5-(hv.yzx-.5)*.5), lp=px/R*52., rl=.15+.13*hv.z, orb=smoothstep(5.,40.,rl/lp), ls=hist(fract(hc*7.),0.);
-    float town=smoothstep(.5,.62,noise(m*5.)+.22*land+.4*home)*land*(1.-day)*(1.-cl*.8), here=step(.026,length((id+.5+(hv.yzx-.5)*.5)/52.-CITY)), on=step(.45,hc)*town*here; vec3 amber=mix(vec3(1.,.72,.32),uA,.4);
-    c+=amber*town*(.012+.10*pow(noise(m*31.),2.)+.05*home)*(.25+.75*smoothstep(.004,.03,lp));                // the glow of streets between them
+    float town=smoothstep(.5,.62,noise(m*5.)+.22*land+.4*home)*land*(1.-smoothstep(-.10,.06,ndl))*(1.-cl*.8), here=step(.026,length((id+.5+(hv.yzx-.5)*.5)/52.-CITY)), crowd=smoothstep(.36,.62,noise(m*16.+3.)+.25*home), on=step(.45,hc)*town*here*(.18+.95*crowd)*(.35+1.1*pow(fract(hc*31.),2.)); vec3 amber=mix(vec3(1.,.72,.32),uA,.4);
+    c+=amber*town*(.006+.16*crowd*pow(noise(m*47.),2.)+.03*home)*(.25+.75*smoothstep(.004,.03,lp));                // the glow of streets between them
     c+=amber*on*(1.-orb)*smoothstep(.30,.0,ld)*(.5+6.*ls+9.*surge);
-    if(orb>0.&&on>0.){ float e=min(ld/rl,1.), body=smoothstep(rl+lp,rl-lp,ld), web=pow(noise(g*7.+3.),3.)*5.; c+=orb*on*(body*(mix(amber,vec3(1.,.9,.75),.3)*(.10+.9*pow(e,5.))+mix(amber,pal(noise(g*3.)*1.6),.6)*web*(1.-.5*e))*(.6+2.2*ls)+amber*exp(-max(ld-rl,0.)*14.)*(.07+.5*ls)*(1.-body)*smoothstep(.0,.2,.5-max(abs(fract(g.x)-.5),max(abs(fract(g.y)-.5),abs(fract(g.z)-.5))))); }
+    if(orb>0.&&on>0.){ float e=min(ld/rl,1.), body=smoothstep(rl+lp,rl-lp,ld), web=pow(1.-abs(2.*noise(g*13.+3.)-1.),7.)*1.3+pow(1.-abs(2.*noise(g*27.+9.)-1.),9.)*.8; c+=orb*on*(body*(mix(amber,vec3(1.,.9,.75),.3)*(.10+.9*pow(e,5.))+mix(amber,pal(noise(g*5.)*1.6),.35+.5*orb)*web*(1.-.5*e))*(.6+2.2*ls)+amber*exp(-max(ld-rl,0.)*14.)*(.07+.5*ls)*(1.-body)*smoothstep(.0,.2,.5-max(abs(fract(g.x)-.5),max(abs(fract(g.y)-.5),abs(fract(g.z)-.5))))); }
     for(int i=0;i<4;i++){ float g=uSnap[i]; if(g>=1.) continue; float id=uSnapId[i]; vec3 sp=normalize(vec3(.35+.6*fract(id*5.),(fract(id*7.)-.5)*1.5,.55)), dd=n-sp; float r2=dot(dd,dd), fl=.5+.5*sin(g*46.+id*30.); c+=mix(uC,vec3(.85,.9,1.),.6)*(1.-day)*(1.-g)*fl*(exp(-r2*70.)*(.35+2.6*pow(noise(m*17.),3.))+exp(-r2*9.)*.10)*1.7; }      // thunderstorms on the night side
-    float rim=pow(1.-n.z,2.6); c+=mix(vec3(.25,.6,1.),uB,.35)*rim*(.12+day*(1.1+.2*uGlow));
+    float rim=pow(1.-n.z,2.4), dusk=exp(-pow((ndl-.02)*7.,2.)); vec3 air=mix(vec3(.20,.52,1.),uB,.22); c=mix(c,air*day*.75,.62*rim*day); c+=air*rim*(.05+day*(.85+.2*uGlow))+vec3(1.,.42,.18)*dusk*(.015+.42*rim);          // thicker air toward the edge, red where the sun sets
     float au=smoothstep(.70,.80,abs(n.y))*smoothstep(.97,.84,abs(n.y)); c+=uC*au*pow(noise(vec3(m.xz*9.,uFlow)),2.)*(.5+6.*uHat+2.*uTreb)*(1.-day*.8);
     col=c*a; al=a;
   }
   float out1=max(0.,r-R), limb=hist(mir(atan(q.y,q.x)+1.57),0.); limb*=limb*step(-.2,x); col+=(1.-a)*mix(vec3(.25,.6,1.),uB,.35)*exp(-out1*(16.-2.5*uBeat-10.*limb))*(.18+.8*smoothstep(-.7,.8,dot(normalize(q+1e-5),L.xy)))*(.95+.2*uGlow)+(1.-a)*pal(mir(atan(q.y,q.x)+1.57)*.8)*limb*exp(-out1*9.)*.9;          // the edge of the air shows the spectrum
   float mt=uTime*.11+2.; vec3 mc=vec3(cos(mt)*1.2,sin(mt)*.34,sin(mt)); vec2 d=q-mc.xy; float mr=.095, ma=smoothstep(mr+px,mr-px,length(d));
-  if(ma>0.&&(mc.z>0.||r>R)){ vec3 n=vec3(d,sqrt(max(0.,mr*mr-dot(d,d))))/mr; float cr=fbm(n*4.+2.); vec3 c=vec3(.85,.83,.8)*(.35+1.*cr)*smoothstep(-.05,.6,dot(n,L)); col=mix(col,c,ma); al=max(al,ma); }
+  if(ma>0.&&(mc.z>0.||r>R)){ vec3 n=vec3(d,sqrt(max(0.,mr*mr-dot(d,d))))/mr; float cr=fbm(n*4.+2.)*.6+noise(n*17.)*.4; vec3 c=vec3(.80,.78,.75)*(.22+1.25*cr*cr*1.5)*clamp(1.+(noise(n*9.)-noise((n+L*.05)*9.))*5.,.3,1.8)*smoothstep(-.03,.35,dot(n,L)); col=mix(col,c,ma); al=max(al,ma); }
   return vec4(col,al);
+}
+// One planet of the solar system as a real globe. d: from its middle in radii, p: one pixel, l: toward the sun
+vec3 globe(vec2 d,float p,vec3 l,float k,vec3 t,out float a){
+  float e=length(d); a=smoothstep(1.+p,1.-p,e); if(a<=0.) return vec3(0); vec3 n=vec3(d,sqrt(max(0.,1.-e*e))), m=n; m.xy*=rot(.35); m.xz*=rot(uTime*.25+k); bool gas=k>4.5;
+  float b=gas?noise(vec3(m.y*(k==5.?9.:6.)+.5*noise(m*4.+k),k*3.,.5+.15*noise(m*vec3(5.,14.,5.)))):fbm(m*2.6+k*7.); vec3 lo=t*vec3(.45,.38,.34), hi=mix(t,vec3(1.,.95,.86),.55), c=mix(lo,hi,smoothstep(.32,.68,b));
+  if(k==5.){ vec2 s=(m.xy-vec2(.35,-.32))*vec2(1.,1.9); c=mix(c,vec3(.75,.22,.10),smoothstep(.24,.16,length(s))*step(0.,m.z)); } if(!gas) c*=.75+.6*noise(m*9.+k);
+  float nl=dot(n,l); return c*(smoothstep(-.12,.75,nl)*1.55+.025)+hi*pow(1.-n.z,3.)*smoothstep(-.2,.6,nl)*.55;
 }
 vec4 solar(vec2 q,float px,float x){
   vec2 p=q*rot(.35); p.y/=.46; float r=length(p), d=length(q); vec3 c=vec3(0);
   if(d<1.6){
+  float ap=atan(p.y,p.x), turn1=ap-uTime*.05, grain=(.35+.65*smoothstep(.30,.70,noise(vec3(r*210.,cos(turn1)*2.,sin(turn1)*2.))))*smoothstep(.22,.78,noise(vec3(r*60.,cos(turn1)*5.,sin(turn1)*5.+4.)))*(.55+.9*noise(vec3(p*150.,4.)));
   for(int i=1;i<=8;i++){
-    float k=float(i), R=.118*k, s=hist(.04+k*.105,0.), w=max(.0016,px*1.3);
-    vec3 t=pal(k*.115);
-    c+=(i==3?smoothstep(.012,.06,length(q-onOrbit(3.,x))):1.)*t*exp(-pow((r-R)/w,2.))*(.28+2.4*s)*(px<.004?1.:.004/px);
-    c+=t*exp(-abs(r-R)*70.)*s*s*(i==3?0.:.34);
-    vec2 at=onOrbit(k,x), o=q-at; float R2=(i==5?.026:i==6?.021:i>6?.015:.010)*(1.+.7*s), e=length(o);
-    float lit=.3+.9*smoothstep(-.6,.9,dot(normalize(-at),o/max(e,1e-4)));
-    if(i!=3) c=mix(c,mix(t,vec3(1),.35)*lit*1.5,smoothstep(R2+px,R2-px,e));
-    if(i==6){ vec2 rq=o*rot(.6); rq.y*=2.6; float rr=length(rq); c+=t*smoothstep(.006,.0,abs(rr-.036))*1.2; }
-    c+=t*exp(-e*e*2600.)*(i==3?0.:.25+1.6*s);
+    float k=float(i), R=.118*k, s=hist(.04+k*.105,0.), w=max(.0013,px*1.15); vec3 t=pal(k*.115); vec2 at=onOrbit(k,x), pa=at*rot(.35); pa.y/=.46;
+    float behind=fract((atan(pa.y,pa.x)-ap)/TAU), trail=.16+1.5*exp(-behind*5.);                        // the orbit glows where the planet has just been
+    c+=(i==3?smoothstep(.012,.06,length(q-at)):1.)*t*exp(-pow((r-R)/w,2.))*(trail*.55+2.*s*(.5+trail))*(px<.004?1.:.004/px);
+    c+=t*exp(-pow((r-R)*46.,2.))*s*s*(i==3?0.:.95)*1.5*grain*(.30+trail);                             // its note, as a band of lit dust
+    vec2 o=q-at; float R2=(i==5?.034:i==6?.027:i>6?.020:i==2?.015:.0125)*(1.+.35*s), e=length(o); if(i==3||e>R2*3.4+px*4.) continue; float tiny=smoothstep(.10,.26,px/R2); if(tiny>0.){ float dw=max(R2,px*1.1); c+=mix(t,vec3(1),.45)*exp(-e*e/(dw*dw)*1.6)*tiny*(.8+1.2*s); if(tiny>=1.) continue; }
+    vec3 l=normalize(vec3(-at,.10)); float ga; vec3 gc=globe(o/R2,px/R2,l,k,mix(t,vec3(1),.18),ga);
+    vec2 rq=o*rot(.6); float front=step(0.,rq.y); rq.y*=2.9; float rr=length(rq)/R2, ring=0.; if(i==6) ring=smoothstep(1.28,1.36,rr)*smoothstep(2.35,2.25,rr)*(.35+.75*noise(vec3(rr*17.,2.,k)))*(1.-.85*smoothstep(.05,.02,abs(rr-1.93)));
+    float dark=1.-.85*smoothstep(1.1,.7,length(o-l.xy*dot(o,l.xy))/R2)*step(dot(o,l.xy),0.); vec3 rc=mix(t,vec3(1.,.92,.78),.6)*ring*dark*1.15;
+    ga*=1.-tiny; rc*=1.-tiny; c=mix(c+rc*front,gc*(1.+.9*s),ga); c=mix(c,rc,(1.-front)*min(1.,ring)*step(1.,rr)*.9*(1.-tiny));
+    c+=t*exp(-pow(max(0.,e/R2-1.)*2.6,1.))*(1.-ga)*(.05+.9*s*s);
   }
-  float belt=smoothstep(.018,.0,abs(r-.535)-.012); vec2 bp=vec2(atan(p.y,p.x)*46.-uTime*.6,r*150.); float bh=hash(floor(bp));
-  c+=mix(vec3(.9,.75,.6),uC,.3)*belt*step(.6,bh)*smoothstep(.5,.1,length(fract(bp)-.5))*(.35+2.*hist(bh,0.));
-  for(int i=0;i<4;i++){ float g=uShock[i]; c+=pal(.1+g*.4)*exp(-pow((r-g*1.25)*24.,2.))*(1.-g)*.9*smoothstep(.04,.22,length(q-onOrbit(3.,x))); }
+  float cr=(r-.535)*170., ca=ap*88.-uTime*.5; for(int j=0;j<2;j++){                                    // the asteroid belt, stone by stone
+    vec2 cc=vec2(ca*(j==0?1.:1.7)+float(j)*9.,cr*(j==0?1.:1.5)), id=floor(cc); vec3 h=hash3(vec3(id,float(j)+20.)); float lane=exp(-pow((id.y+.5)/(j==0?3.6:5.4),2.)); if(h.x>.30*lane) continue;
+    vec2 f=(fract(cc)-.5-(h.yz-.5)*.45)/vec2(j==0?88.:149.6,j==0?170.:255.); f.x*=r; vec2 ce=abs(fract(cc)-.5); float inside=smoothstep(.5,.38,max(ce.x,ce.y)); vec2 ur=p/max(r,1e-4), dp=ur*f.y+vec2(-ur.y,ur.x)*f.x; dp.y*=.46; float rad=.0006+.0011*h.y*h.y, ww=max(rad,px*.8);
+    c+=mix(vec3(.85,.66,.46),uC,.18)*exp(-dot(dp,dp)/(ww*ww))*inside*min(1.,rad/ww*1.4)*(.16+.45*h.z+3.4*hist(h.y,0.)*h.z+2.*uHat*step(.8,h.z)); }
+  for(int i=0;i<4;i++){ float g=uShock[i]; float wv=(r-g*1.25)*26.; c+=pal(.1+g*.4)*(exp(-wv*wv)*1.5*grain+.8*exp(-wv*wv*60.))*(1.-g)*.9*smoothstep(.04,.22,length(q-onOrbit(3.,x))); }
   c*=smoothstep(1.5,.95,d); }
-  float sun=.03*(1.+.55*uBeat); c+=vec3(1.,.93,.75)*smoothstep(sun+.004+px,sun-.004-px,d)*3.;
+  float sun=.036*(1.+.35*uBeat);
+  if(d<sun*4.5&&px<.02){ vec2 sd=q/sun; float e=length(sd), z=sqrt(max(0.,1.-e*e)); vec3 sn=vec3(sd,z); sn.xz*=rot(uTime*.1);
+    float cell=noise(sn*7.+uTime*.12)*.55+noise(sn*17.-uTime*.2)*.45, spot=smoothstep(.36,.26,noise(sn*3.1+4.)), body=smoothstep(1.+px/sun,1.-px/sun,e); vec3 fire=mix(vec3(1.,.34,.05),vec3(1.,.90,.62),smoothstep(.25,.72,cell))*(1.-.75*spot)*(.55+.9*z)*2.2;
+    vec2 dir=sd/max(e,.01); float flame=noise(vec3(dir*2.6,e*.9-uTime*.35))*.6+noise(vec3(dir*7.,e*1.6-uTime*.6))*.4; c=mix(c,fire,body); c+=(1.-body)*mix(vec3(1.,.62,.22),uA,.3)*pow(flame,2.)*exp(-(e-1.)*(2.3-.8*uBass))*3.4; }
+  else c+=vec3(1.,.93,.75)*smoothstep(sun+.004+px,sun-.004-px,d)*3.;
   float plain=smoothstep(1.05,1.55,x), w=px*1.2, len=px*(46.-34.*plain); c+=vec3(1.,.95,.86)*(1.-.75*plain)*(max(0.,1.-abs(q.x)/len)*exp(-abs(q.y)/w)+max(0.,1.-abs(q.y)/len)*exp(-abs(q.x)/w))*(.5+.5*uGlow)+vec3(1.,.93,.8)*exp(-d*d/(px*px*9.))*1.2;
-  c+=mix(vec3(1.,.7,.3),uA,.4)*(.0014/(d*d+.0007)*(.5+.45*uGlow)+exp(-d*7.)*(.12+.35*uBass)*smoothstep(.02,.25,length(q-onOrbit(3.,x))));
+  c+=mix(vec3(1.,.7,.3),uA,.4)*(.0009/(d*d+.0012)*(.5+.45*uGlow)+exp(-d*7.)*(.08+.30*uBass)*smoothstep(.02,.25,length(q-onOrbit(3.,x))));
   return vec4(c,0.);
 }
 vec3 starGrid(vec2 q,float n,float keep,float seed,float px){
@@ -627,8 +649,8 @@ vec3 starGrid(vec2 q,float n,float keep,float seed,float px){
   return t*thin*(core*(.5+2.8*s+4.*uHat*step(.82,fract(h.z*9.+uPick)))+arm*edge*step(h.x,keep*.3)*(.05+.9*s*s+.9*uGlow*step(.68,fract(h.y*13.+dot(uShockId,vec4(1))))));      // every kick picks other stars to flare
 }
 vec3 starCloud(vec2 v,vec3 h,float s,float p){                              // another star cluster. v: from its middle, p: one pixel
-  float far=dot(v,v), n=fbm(vec3(v*1.5,h.z*30.)), e=exp(-far*(1.4+1.8*(1.-n)))*smoothstep(1.85,1.,far); vec3 c=pal(n*1.2+h.y)*n*n*e*(2.2+3.*s);
-  vec2 u=v*13.+h.xy*40.; vec3 o=hash3(vec3(floor(u),h.z)); float w=max(.10,p*13.*.9), thin=min(1.,.11/w); thin*=thin; return c+mix(vec3(1.,.96,.9),pal(o.z),.5)*step(o.x,.62*e+.16)*sqrt(e)*exp(-pow(length(fract(u)-.5-(o.yz-.5)*.5)/w,2.))*(.8+2.2*s)*thin;
+  float far=dot(v,v), n=fbm(vec3(v*1.5,h.z*30.)), e=exp(-far*(1.4+1.8*(1.-n)))*smoothstep(1.85,1.,far); float n2=fbm(vec3(v*4.2+n*2.,h.z*17.)); vec3 c=mix(pal(h.y+.30*n),vec3(.8,.88,1.),.25)*n*n2*e*(.5+2.6*n2)*(1.6+2.4*s);
+  vec2 u=(v+.05*vec2(n2,n))*rot(h.x*3.)*17.+h.xy*40.; vec3 o=hash3(vec3(floor(u),h.z)); float w=max(.05+.13*o.y*o.y,p*17.*.9), thin=min(1.,(.06+.10*o.y)/w); thin*=thin; return c+mix(vec3(1.,.96,.9),pal(o.z),.5)*step(o.x,.55*e+.08)*sqrt(e)*exp(-pow(length(fract(u)-.5-(o.zx-.5)*.75)/w,2.))*(.35+1.2*o.y)*(.8+2.2*s)*thin;
 }
 // Clusters are born in the arms and turn with them. c2: a place in the disc, seen turning along with it. cm: ours.
 vec3 armClusters(vec2 c2,vec2 cm,float sp,float cell,float size,float px,vec3 cool){
@@ -643,8 +665,15 @@ vec3 armClusters(vec2 c2,vec2 cm,float sp,float cell,float size,float px,vec3 co
   return sum;
 }
 // d: from ours. Each cell holds one sibling, turned and sized its own way. kind 1 solar systems, 3 galaxies.
+// Two smooth fields at once, worked out exactly. The stored noise is a grid, and threads this thin would show it as stripes.
+vec2 field2(vec3 p){
+  vec3 i=floor(p), f=p-i, w=f*f*f*(f*(f*6.-15.)+10.); vec2 v[8];
+  for(int j=0;j<8;j++){ vec3 e=vec3(j&1,(j>>1)&1,j>>2); uvec3 u=uvec3(ivec3(i+e)+4096); uint n=u.x*1597334673u^u.y*3812015801u^u.z*2798796415u; n=(n^(n>>15u))*2246822519u; n^=n>>13u; vec3 d=f-e;
+    vec3 g=vec3(n&1023u,(n>>10u)&1023u,(n>>20u)&1023u)/511.5-1.; n*=3266489917u; n^=n>>16u; vec3 g2=vec3(n&1023u,(n>>10u)&1023u,(n>>20u)&1023u)/511.5-1.; v[j]=vec2(dot(g,d),dot(g2,d)); }
+  return mix(mix(mix(v[0],v[1],w.x),mix(v[2],v[3],w.x),w.y),mix(mix(v[4],v[5],w.x),mix(v[6],v[7],w.x),w.y),w.z)*1.05;
+}
 float thread(vec2 q){                                                    // 1 where a thread of the web passes, see cosmos()
-  float z=sqrt(max(0.,.92-dot(q,q))), near=9.; for(int j=1;j<4;j++){ float k=float(j); vec3 p=vec3(q*(1.12-.1*k),z*mix(-.8,.95,k/3.)); p.xz*=rot(uTime*.03); p*=6.4; vec2 f=vec2(noise(p+k*7.3+.4),noise(p.zxy+19.6+k*3.7))-.5; near=min(near,dot(f,f)); }
+  float z=sqrt(max(0.,.92-dot(q,q))), near=9.; for(int j=1;j<4;j++){ float k=float(j); vec3 p=vec3(q*(1.12-.1*k),z*mix(-.8,.95,k/3.)); p.xz*=rot(uTime*.03); p*=6.4; vec2 f=field2(p+k*7.3+.4); near=min(near,dot(f,f)); }
   return exp(-near*95.);
 }
 vec3 many(int kind,vec2 d,float cell,float size,float px,float keep){
@@ -654,11 +683,12 @@ vec3 many(int kind,vec2 d,float cell,float size,float px,float keep){
   if(kind==3){ on=thread((id+(h.yz-.5)*.98*max(0.,1.-2.7*R/cell))*cell+vec2(.14,-.12)); if(on<.12) return vec3(0); v/=.55+.45*on; }
   if(kind==1){
     v.y/=.3+.5*h.x; float r=length(v), k=r*5.2, i=floor(k); vec3 t=pal(h.z+i*.17), c=vec3(0);
-    c+=t*step(.5,i)*step(i,4.5)*exp(-pow((fract(k)-.5)/max(.05,p*5.2),2.))*min(1.,.05/(p*5.2))*(.5+2.*s);
-    float a=h.y*40.+i*2.1+uTime*.3/(i+1.); c+=mix(t,vec3(1),.4)*step(.5,i)*step(i,4.5)*smoothstep(.05+p,.05-p,length(v-vec2(cos(a),sin(a))*(i+.5)/5.2))*1.4;
-    return (1.-.7*smoothstep(.04,.3,p))*(c+mix(vec3(1.,.9,.7),pal(h.y),.35)*(smoothstep(.075+p,.075-p,sqrt(far))*2.2+.012/(far+.012)*smoothstep(1.8,.4,far)*(.7+.8*s)));
+    float a=h.y*40.+i*2.1+uTime*.3/(i+1.), here=step(.5,i)*step(i,4.5), back1=fract((a-atan(v.y,v.x))/TAU), lw=max(.022,p*5.2); c+=t*here*exp(-pow((fract(k)-.5)/lw,2.))*min(1.,.03/(p*5.2))*(.18+1.5*exp(-back1*5.)+1.8*s);
+    vec2 pd=v-vec2(cos(a),sin(a))*(i+.5)/5.2; pd.y*=.3+.5*h.x; float pr=.022+.016*fract(h.z*9.+i*.37), pe=length(pd)/pr; c+=mix(t,vec3(1),.45)*here*smoothstep(1.+p/pr,1.-p/pr,pe)*(.12+1.5*smoothstep(-.5,.9,dot(pd/pr,-vec2(cos(a),sin(a)))));
+    float dot1=smoothstep(.025,.085,p); return (1.-.6*smoothstep(.06,.3,p))*(c*(1.-dot1)+mix(vec3(1.,.9,.7),pal(h.y),.35)*(smoothstep(.075+p,.075-p,sqrt(far))*2.2+.012/(far+.012)*smoothstep(1.8,.4,far)*(.7+.8*s)));
   }
   v.y/=.35+.6*h.x; float r=length(v), a=atan(v.y,v.x)*(h.y>.5?1.:-1.); float arm=pow(.5+.5*cos(a*2.-log(r+.05)*4.2+uTime*.2),2.), disc=exp(-r*2.6)*smoothstep(1.35,.75,r);
+  arm*=.35+1.3*noise(vec3(v*9.+h.xy*9.,h.z*9.)); disc*=.6+.8*noise(vec3(v*21.,h.z*5.));
   return on*(mix(mix(uB,uC,h.z),vec3(.8,.88,1.),.25)*disc*(.25+1.7*arm)*(.8+2.*s)+vec3(1.,.82,.58)*exp(-r*r*34.)*(1.1+s));
 }
 float clearing(vec2 d,float a,float b){ return smoothstep(a,b,length(d)); }
@@ -666,14 +696,15 @@ float hole(vec2 d,float a,float b,float x,float from,float to){ float k=max(1.-s
 //      // haze thins out near ours, where it is close enough to be told apart
 vec4 cluster(vec2 q,float px,float x){
   float r=length(q); if(r>2.1) return vec4(0); float far=smoothstep(.0,1.,x), w=fbm(vec3(q*1.3,uTime*.015)), n=fbm(vec3(q*2.2+w*1.9,3.+uTime*.02)), n2=fbm(vec3(q*3.4-w*2.2,8.)); r*=1.+(w-.5)*1.7+(n-.5)*.9*far; r=max(r,0.);
+  float near1=smoothstep(.02,.003,px), n3=fbm(vec3(q*7.5-w*3.4,5.+uTime*.01)), n4=noise(vec3(q*31.+n3*4.,2.)), wisp=pow(1.-abs(2.*n3-1.),4.), dustc=smoothstep(.47,.60,fbm(vec3(q*4.6+w*2.6,14.))+.10*(n4-.5));
   float fall=exp(-r*r*1.5), haze=clearing(q-vec2(.16,-.1),.045,.27), s=hist(clamp(r*.9,0.,1.),r*.25);
   float calm=.12+.88*smoothstep(-.70,-.10,x);          // when the cloud fills the view its stars carry the beat, or the whole screen would flash
-  vec3 c=pal(n*1.2+.05)*pow(n,2.6)*fall*(.95+2.0*s*calm)*smoothstep(.3,.62,n2)*haze; float front=0., inner=0.;          // a kick: a thin front that lights the stars it passes, and one pocket of gas lit from inside
+  vec3 c=pal(n*1.2+.05)*pow(n,2.6)*fall*(.95+2.0*s*calm)*smoothstep(.3,.62,n2)*haze*(.25+1.5*n3*n3+1.5*wisp*(.5+n4))*mix(1.,.55+.9*n4,near1)*1.25; float front=0., inner=0.;          // a kick: a thin front that lights the stars it passes, and one pocket of gas lit from inside
   for(int i=0;i<4;i++){ float g=uShock[i]; if(g>=1.) continue; float id=uShockId[i]; vec2 d=q-vec2(cos(id*TAU),sin(id*TAU))*(.25+.5*fract(id*7.)); front+=exp(-pow((r-g*1.4)*13.,2.))*(1.-g); inner+=exp(-dot(d,d)*13.)*(1.-g)*(1.-g); }
   c+=mix(pal(n+.35),vec3(1.,.93,.85),.3)*pow(n,2.2)*smoothstep(.28,.6,n2)*inner*fall*haze*3.2*max(calm,.3);
-  c+=uA*pow(max(0.,n2-.38),2.)*fall*4.*(.5+.7*uBass*calm)*haze;
+  c+=uA*pow(max(0.,n2-.38),2.)*fall*4.*(.5+.7*uBass*calm)*haze*(.4+1.2*n3); c*=1.-.86*dustc*(1.-.4*far);          // dark dust in front
   c+=(starGrid(q,5.,.42,1.,px)*1.3+starGrid(q+3.1,11.,.4,2.,px)+starGrid(q-7.7,25.,.36,3.,px)*.8+starGrid(q+1.7,56.,.3,4.,px)*.5)*smoothstep(1.5,.2,r)*(.35+fall)*(1.+2.6*front)*clearing(q-vec2(.16,-.1),.012,.05);
-  if(r<1.4) c+=(many(1,q-vec2(.16,-.1),.135,.034,px,.95)+many(1,(q-vec2(.16,-.1))*rot(.6)+vec2(.069,.083),.171,.028,px,.6))*smoothstep(1.4,.5,r);
+  if(r<1.4) c+=(many(1,q-vec2(.16,-.1),.135,.032,px,.62)+many(1,(q-vec2(.16,-.1))*rot(.6)+vec2(.069,.083),.171,.026,px,.4))*smoothstep(1.4,.5,r);
   c+=pal(.75)*front*(.03+.35*n*n)*fall*calm;
   c=mix(c,mix(uB,vec3(.8,.88,1.),.4)*dot(c,vec3(.5)),.6*smoothstep(.2,.8,x));
   return vec4(c,0.);
@@ -685,12 +716,14 @@ vec4 galaxy(vec2 q,float px,float x){
   float arm=pow(.5+.5*cos(ph+(cl-.5)*2.2),2.2), lane=pow(.5+.5*cos(ph+1.15+(cl-.5)*2.6),7.);
   vec2 mine=q-inArm(); float haze=mix(hole(mine,.02,.26,x,-1.,-.55),1.,.7*smoothstep(-.92,-.62,x)), disc=exp(-r*2.7)*smoothstep(1.25,.75,r)*haze, bulge=exp(-dot(q,q)*70.)+.35*exp(-r*r*26.);
   float s=hist(clamp(r*1.05,0.,1.),0.), wave=hist(.12,r*.55), ripple=0., born=0., reach=0.; for(int i=0;i<4;i++){ float g=uShock[i], da=(fract((a-uShockId[i]*TAU)/TAU+.5)-.5)*TAU; ripple+=exp(-pow((r-g*1.25)*9.,2.))*(1.-g); reach+=exp(-da*da*1.6)*exp(-pow((r-.12-g*1.1)*4.5,2.))*(1.-g); g=uSnap[i]; da=(fract((a-uSnapId[i]*TAU)/TAU+.5)-.5)*TAU; born+=exp(-da*da*5.)*exp(-pow((r-.25-.5*fract(uSnapId[i]*7.))*5.,2.))*(1.-g); }
-  vec3 cool=mix(mix(uB,uC,smoothstep(.15,.8,r)),vec3(.75,.85,1.),.22), c=cool*disc*(.22+arm*(1.5+3.4*s+1.8*wave*wave))*(.35+1.3*cl);
-  c+=cool*disc*arm*pow(fine,3.)*5.*(.5+1.5*s+2.6*ripple+2.5*uHat*step(.72,fract(fine*37.+uPick)));
-  c+=mix(uA,vec3(1.,.3,.45),.4)*disc*arm*smoothstep(.62,.8,noise(vec3(c2*15.,7.)))*(1.6+7.*born);
-  c*=1.-.72*lane*smoothstep(.05,.2,r)*smoothstep(1.,.5,r);
-  c+=vec3(1.,.82,.55)*bulge*(1.25+.10*uGlow+.35*uBass)+mix(uA,vec3(1.,.9,.75),.45)*disc*arm*(.3+cl)*reach*3.4;          // a kick runs out along one arm
+  vec2 along=vec2(a*2.+tw*.4,log(r+.06)*9.); float feather=noise(vec3(c2*17.+cl*3.,11.))*.6+noise(vec3(c2*41.,13.))*.4, vein=smoothstep(.50,.74,noise(vec3(c2*14.+feather*2.6,17.))*.65+.35*noise(vec3(c2*37.,19.)));
+  vec3 old=mix(vec3(1.,.80,.52),uA,.18), cool=mix(mix(uB,uC,smoothstep(.15,.8,r)),vec3(.70,.82,1.),.42), tone=mix(old,cool,smoothstep(.10,.42,r)), c=tone*disc*(.10+arm*(.95+3.0*s+1.6*wave*wave))*(.15+1.7*cl*cl)*(.45+1.1*feather);
+  c+=cool*disc*(arm+.12)*pow(fine,4.)*11.*(.5+1.5*s+2.6*ripple+2.5*uHat*step(.72,fract(fine*37.+uPick)));
+  c+=mix(uA,vec3(1.,.3,.45),.4)*disc*arm*smoothstep(.60,.84,noise(vec3(c2*15.,7.))+.22*(feather-.5))*(.25+2.4*feather*feather)*(1.6+7.*born);
+  c*=1.-.85*clamp(lane*(.35+1.1*feather)+vein*.60*(.35+arm),0.,1.)*smoothstep(.04,.16,r)*smoothstep(1.,.5,r);          // dust: broad lanes, and veins that branch off them
+  c+=mix(vec3(1.,.70,.40),vec3(1.,.93,.78),exp(-dot(q,q)*160.))*(exp(-dot(q,q)*210.)*1.5+exp(-length(p)*11.)*.75)*(1.-.45*vein)*(1.+.10*uGlow+.35*uBass)+mix(uA,vec3(1.,.9,.75),.45)*disc*arm*(.3+cl)*reach*3.4;          // a kick runs out along one arm
   for(int i=0;i<4;i++){ float g=uShock[i]; c+=cool*exp(-pow((r-g*1.2)*17.,2.))*(1.-g)*(.08+arm)*disc*1.8; }
+  c+=(starGrid(c2,64.,.30,16.,px*1.4)*.55+starGrid(c2+3.3,120.,.34,17.,px*1.4)*.45)*(.12+arm)*smoothstep(1.05,.4,r)*hole(mine,.02,.10,x,-.9,-.5)*smoothstep(.02,.004,px);
   c+=starGrid(q,38.,.16,6.,px)*.35*smoothstep(1.3,.6,r)*clearing(mine,.012,.05);
   vec2 pm=inArm()*rot(.5); pm.y*=1.75; float am=atan(pm.y,pm.x)+sp; vec2 cm=vec2(cos(am),sin(am))*length(pm);
   if(r<1.3) c+=armClusters(c2,cm,sp,.112,.034,px,cool)*smoothstep(1.3,.8,r);
@@ -700,12 +733,13 @@ vec4 cosmos(vec2 q,float px,float x){
   float R=.96+.02*uBeat, r=length(q), haze, knot0; vec2 hq=q-vec2(.14,-.12); haze=hole(hq,.045,.24,x,-.72,-.25); float far1=length(hq), tide=0., answer=0.; for(int i=0;i<4;i++){ float g=uShock[i]; tide+=exp(-pow((far1-g*1.9)*6.5,2.))*(1.-g)*smoothstep(0.,.04,g); g=uSnap[i]; float id=uSnapId[i]; vec2 at=vec2(cos(id*TAU),sin(id*TAU))*(.25+.5*fract(id*7.)); float dd=length(q-at); answer+=(1.-g)*(exp(-dd*dd*34.)*1.3+exp(-pow((dd-g*.5)*13.,2.))); } knot0=exp(-dot(hq,hq)*30.); vec3 c=vec3(0); float a=smoothstep(R+px+.01,R-px-.01,r);
   if(a>0.){
     float z=sqrt(max(0.,R*R-r*r));
-    for(int j=0;j<4;j++){
+    for(int j=1;j<4;j++){
       float k=float(j), dz=mix(-.8,.95,k/3.); vec3 p=vec3(q*(1.12-.1*k),z*dz); p.xz*=rot(uTime*.03); p*=6.4;
-      vec2 f=vec2(noise(p+k*7.3+.4),noise(p.zxy+19.6+k*3.7))-.5; f+=(texture(uNoise,(p*3.1+2.)/16.).rg-.5)*.16; f*=1.-.5*knot0*step(abs(k-2.),.5); float d=dot(f,f), knot=noise(p*2.3+5.);
-      float th0=mix(.00055,.0032,smoothstep(.0008,.006,px)), fil=th0/(d+th0)*exp(-d*46.)*(.25+1.2*knot)+.05*exp(-d*34.), s=hist(clamp((noise(p*.52+k*2.)-.5)*2.7+.5,0.,1.),0.); s*=s;
+      vec2 f=field2(p+k*7.3+.4); if(dot(f,f)<.10) f+=field2(p*2.7+k*3.1+20.)*.22*smoothstep(.10,.05,dot(f,f)); f*=1.-.5*knot0*step(abs(k-2.),.5); float d=dot(f,f), knot=noise(p*2.3+5.);
+      float th0=mix(.00016,.0022,smoothstep(.0008,.006,px)), fil=th0/(d+th0)*exp(-d*46.)*(.45+2.*knot)*1.7+.022*exp(-d*40.)*(.3+1.4*noise(p*5.+3.)), pt=clamp(.14+.24*k+(noise(p*.34+k*2.)-.5)*.8,.02,.98), s=(hist(pt-.025,0.)+2.*hist(pt,0.)+hist(pt+.025,0.))*.25; s*=s;          // wide, soft regions of pitch: narrow ones would draw the bands of the spectrum as stripes
+      
       c+=pal(knot*.9+k*.13)*fil*(.46+2.2*s+2.3*tide+3.4*answer)*(.5+.22*k);
-      vec3 g=p*8.; vec3 h=hash3(floor(g)); c+=vec3(1.,.95,.9)*smoothstep(.15,.0,length(fract(g)-.5-(h-.5)*.6)/clamp(px*750.,.12,1.))*step(h.x,.5)*smoothstep(.03,.0,d)*(1.+3.5*hist(h.y,0.)+7.*uHat*step(.80,fract(h.z*7.+uPick)));
+      vec3 g=p*13.; vec3 h=hash3(floor(g)); c+=mix(vec3(1.,.92,.82),pal(h.y),.3)*(.35+1.3*h.x)*smoothstep(.15,.0,length(fract(g)-.5-(h-.5)*.6)/clamp(px*560.,.30,1.))*step(h.z,.8)*smoothstep(.055,.0,d)*(1.+3.5*hist(h.y,0.)+7.*uHat*step(.80,fract(h.z*7.+uPick)));
     }
     c*=a*haze; if(length(hq)<.85) c+=(many(3,hq,.105,.040,px,.97))*smoothstep(.85,.3,length(hq))*a;
   }

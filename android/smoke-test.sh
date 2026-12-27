@@ -5,7 +5,7 @@ adb() { echo "+ $*" | cut -c1-90 >> smoke/steps.txt; timeout 100 "$(type -P adb)
 mkdir -p smoke; exec 3>&1
 stopped() {
   exec >&3 2>&1                                    # the failing command may have been writing to a file
-  echo "::error::Stopped at line $1: $2"; trap - ERR; set +e
+  echo "::error::Stopped at line $1: $2"; trap - ERR; set +e; sleep 25          # a crashing emulator takes a while to be gone
   if [ -n "${EMU:-}" ] && ! kill -0 "$EMU" 2>/dev/null && [ -z "${RETRIED:-}" ]; then
     echo "::warning::The emulator itself crashed, which is not the app's doing. Starting over once."
     "$(type -P adb)" kill-server; sleep 5; RETRIED=1 exec bash "$0" "$APK"

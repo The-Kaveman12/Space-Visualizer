@@ -313,12 +313,12 @@ const float TUBE=5., OUTER=15.;
 vec2 path(float z){ return vec2(sin(z*.041)*7.+sin(z*.0173+1.)*9.+sin(z*.083+2.)*1.2,cos(z*.033)*7.+sin(z*.057)*2.8); }
 vec2 slope(float z){ return vec2(cos(z*.041)*.287+cos(z*.0173+1.)*.156+cos(z*.083+2.)*.100,-sin(z*.033)*.231+cos(z*.057)*.160); }
 vec4 lens[4];                                                           // where the snares' lenses are: direction, depth, strength
-float ripple(float ahead,float thin){ float e=0.; for(int i=0;i<4;i++){ float g=uShock[i], x=(ahead-2.-g*(16.+34.*g))*(.75-.35*g)*thin; e+=exp(-x*x)*(1.-g)*smoothstep(0.,.03,g); } return e; }
+float ripple(float ahead,float thin){ float e=0.; for(int i=0;i<4;i++){ float g=uShock[i]; if(g>=1.) continue; float x=(ahead-2.-g*(16.+34.*g))*(.75-.35*g)*thin; e+=exp(-x*x)*(1.-g)*smoothstep(0.,.03,g); } return e; }
 float throat(vec2 c,float z,float z0){                                  // how wide space is here. It is never round, and never still
   float c2=c.x*c.x-c.y*c.y, s2=2.*c.x*c.y, c3=c.x*(4.*c.x*c.x-3.), s3=c.y*(3.-4.*c.y*c.y), p=z*.11+uTime*.31, q=z*.073-uTime*.23, ahead=z-z0;
   float w=(.10+.09*uBass)*(c2*cos(p)+s2*sin(p))+(.07+.05*uMid)*(c3*cos(q)+s3*sin(q))+.07*sin(z*.21-uTime*.5);
   w-=.20*ripple(ahead,1.)+.20*uTension*smoothstep(2.,16.,ahead)-.45*uDrop;
-  for(int i=0;i<4;i++){ vec2 d=c-lens[i].xy; float y=(ahead-lens[i].z)*.30; w-=lens[i].w*exp(-dot(d,d)*4.5-y*y); }
+  for(int i=0;i<4;i++){ if(lens[i].w<.004) continue; vec2 d=c-lens[i].xy; float y=(ahead-lens[i].z)*.30; w-=lens[i].w*exp(-dot(d,d)*4.5-y*y); }
   return TUBE*(1.+w);
 }
 vec3 spiral(vec2 v,float h){
@@ -350,9 +350,9 @@ vec3 scene(vec2 uv){
   uv*=rot(dot(slope(z0+10.)-slope(z0),vec2(1.,0.))*-1.3+.03*uSway+.12*sin(uTime*.11));                      // lean into the bends
   vec3 rd=normalize(f*(.80-.04*uBeat+.20*uTension-.22*uDrop)+r*uv.x+u*uv.y); rd.xz*=rot(uLook.x); rd.yz*=rot(uLook.y); float pix=2./min(uRes.x,uRes.y);
   for(int i=0;i<4;i++){ float g=uSnap[i], id=uSnapId[i]*TAU; lens[i]=vec4(cos(id),sin(id),8.+7.*fract(uSnapId[i]*7.),g<1.?.42*smoothstep(0.,.06,g)*(1.-g)*(1.-g):0.); }
-  // ---- find the wall
+  // ---- find the wall. In small steps: larger ones jump over sharp folds and tear the picture
   float t=1., a0=0.; vec3 p; vec2 q; bool hit=false;
-  for(int i=0;i<34;i++){ p=ro+rd*t; q=p.xy-path(p.z); float l=length(q), d=throat(q/max(l,1e-3),p.z,z0)-l; if(d<0.){ hit=true; break; } a0=t; t+=max(d*.75,.06+.022*t); if(t>75.) break; }
+  for(int i=0;i<52;i++){ p=ro+rd*t; q=p.xy-path(p.z); float l=length(q), d=throat(q/max(l,1e-3),p.z,z0)-l; if(d<0.){ hit=true; break; } a0=t; t+=max(d*.45,.03+.012*t); if(t>75.) break; }
   if(hit) for(int k=0;k<5;k++){ float m=(a0+t)*.5; p=ro+rd*m; q=p.xy-path(p.z); float l=length(q); if(throat(q/max(l,1e-3),p.z,z0)<l) t=m; else a0=m; }
   t=min(t,75.); p=ro+rd*t; q=p.xy-path(p.z); float l=max(length(q),1e-3), ahead=p.z-z0; vec2 c=q/l;
   // ---- the bend of space here: slope of the wall, plus finer flowing ripples
@@ -367,7 +367,7 @@ vec3 scene(vec2 uv){
   float wind=.060*sin(p.z*.10+2.1*c.x+1.3*sin(p.z*.047+2.*c.y)+uTime*.21)+.036*sin(p.z*.19-2.7*c.y+1.7*sin(p.z*.083+1.9*c.x)-uTime*.33)+.010*sin(p.z*.43+3.3*c.x-2.1*c.y+uTime*.5)+.05*fold*sin(3.*c.x-2.*c.y), a=atan(c.y,c.x)/TAU+.5, tw=a+p.z*.0045+wind, pitch=abs(fract(tw)*2.-1.), dx=dFdx(tw), dy=dFdy(tw), dl=length(vec2(dx-round(dx),dy-round(dy))), wa=max(pix*t/(l*TAU),dl), age=clamp(ahead/60.,0.,.95), fade=exp(-ahead*.012);
   vec3 th=vec3(0); for(int k=0;k<2;k++){
     float N=k==0?46.:118., x=fract(tw)*N, id=floor(x), h=hist(clamp(abs((id+.5)/N*2.-1.),0.,1.),age); h*=h; float hs=hash(vec2(id,N)), gap=smoothstep(.46,.70,noise(vec3(hs*90.,p.z*.13+hs*40.,N*.1)));
-    float w=min(.10+.16*hs,dl*N*.018/pix+.002), ww=min(.5,max(w,dl*N*1.3)); th+=mix(pal(pitch*.8+.05),vec3(1),.18+.45*h)*smoothstep(ww,0.,abs(fract(x)-.5))*(w/ww)*gap*(.05+(k==0?3.2:1.7)*h);
+    float w=min(.10+.16*hs,dl*N*.018/pix+.002), ww=min(.5,max(w,dl*N*1.3)); th+=mix(pal(pitch*.8+.05),vec3(1),.10+.22*h)*smoothstep(ww,0.,abs(fract(x)-.5))*(w/ww)*gap*(.05+(k==0?2.1:1.15)*h);
   }
   col+=th*fade;
   float len=1.4+5.*uTension+3.*uRush; col+=vec3(1.,.96,.9)*stars(fract(tw),p.z,90.,len,.12,wa*90.,0.)*1.8*fade;
@@ -375,7 +375,7 @@ vec3 scene(vec2 uv){
   float ra=uTune.x*.9+.05+ahead*.012+.03*sin(ahead*.25-uTime*1.3), da=abs(fract(a-ra+.5)-.5)*TAU*l, rw=max(.05,pix*t); col+=mix(vec3(1.,.93,.8),uC,.3)*(rw/(da+rw)*exp(-da*1.6))*(.10+1.5*uTune.y)*smoothstep(1.,6.,ahead)*exp(-ahead*.03);
   // ---- caustics: light gathers where space folds
   float crest=ripple(ahead,3.2+14./(1.+max(ahead,0.))); col=col*(1.+.5*fold)+mix(uB,vec3(1),.6)*crest*crest*(.15+1.3*n0*n0)*1.1*fade;
-  for(int i=0;i<4;i++){ vec2 dd=c-lens[i].xy; float y=(ahead-lens[i].z)*.30, k=sqrt(dot(dd,dd)*4.5+y*y), g=uSnap[i], ring=1.05+.35*g; col+=mix(uC,vec3(1),.6)*exp(-pow((k-ring)*9.,2.))*lens[i].w*4.5*(.5+n0); }
+  for(int i=0;i<4;i++){ vec2 dd=c-lens[i].xy; float y=(ahead-lens[i].z)*.30, k=sqrt(dot(dd,dd)*4.5+y*y), g=uSnap[i], ring=1.05+.35*g; col+=mix(uC,vec3(1),.6)*exp(-pow((k-ring)*9.,2.))*lens[i].w*3.2*(.5+n0); }
   // ---- where we are heading: another galaxy, seen through the whole length of the throat
   vec3 ex=normalize(vec3(path(z0+46.),z0+46.)-ro), x=rd-ex; float md=length(x), mr=.105+.10*uTension+.7*uDrop, k=md/mr, ma=atan(dot(x,u),dot(x,r));
   float arm=pow(.5+.5*cos(ma*2.+log(k+.06)*3.6-uTime*.5+.4*n0),2.), h0=hist(clamp(k*.45,0.,1.),0.);
@@ -826,14 +826,15 @@ void main(){
 // darker and back. Only when a large part does so more than about three times a second are the peaks there held down.
 uniform sampler2D uT,uG1,uAvg,uWas; uniform float uDt,uGlow; out vec4 o;          // r: last turning point, g: direction, b: recent turns, a: how much to hold back
 void main(){
-  vec2 cell=gl_FragCoord.xy/GUARD; vec3 c=vec3(0); for(int i=0;i<16;i++) c+=texture(uT,cell+(vec2(i%4,i/4)-1.5)/4./GUARD).rgb; c=c/16.+texture(uG1,cell).rgb*.4;
+  vec2 cell=gl_FragCoord.xy/GUARD; vec3 c=vec3(0); for(int i=0;i<100;i++) c+=min(texture(uT,cell+(vec2(i%10,i/10)-4.5)/10./GUARD).rgb,4.); c=c/100.+          // the whole cell, so thin lines sweeping by don't count as flashes
+    texture(uG1,cell).rgb*.4;
   c*=1.75/(1.+4.4*dot(texture(uAvg,vec2(.5)).rgb,vec3(.333)))*(.93+.10*uGlow); c=1.-exp(-c*1.25); c=mix(c,c*c*(3.-2.*c),.45);
-  float L=pow(dot(c,vec3(.25,.65,.1)),2.1); vec4 w=texture(uWas,cell); float d=L-w.r, dir=abs(d)>.08&&min(L,w.r)<.8?sign(d):0.;
+  float L=pow(dot(c,vec3(.25,.65,.1)),2.1); vec4 w=texture(uWas,cell); float d=L-w.r, dir=abs(d)>.10&&min(L,w.r)<.8?sign(d):0.;
   w.b*=exp(-uDt/.55); if(dir!=0.&&dir!=w.g) w.b+=1.;
   if(dir!=0.) w.g=dir; if(d*w.g>0.||w.g==0.) w.r=L;
   float near=0.; for(int i=0;i<9;i++) near+=texture(uWas,cell+(vec2(i%3,i/3)-1.)*1.3/GUARD).a/9.;
-  float area=0.; for(int i=0;i<64;i++) area+=smoothstep(2.4,3.2,texture(uWas,(vec2(i%8,i/8)+.5)/8.).b)/64.;          // a small flickering patch is fine, a large one is not
-  float want=smoothstep(2.0,3.2,w.b)*smoothstep(.16,.32,area); w.a=mix(near,want,1.-exp(-uDt/(want>near?.10:.7))); o=w;
+  float area=0.; for(int i=0;i<64;i++) area+=smoothstep(2.7,3.5,texture(uWas,(vec2(i%8,i/8)+.5)/8.).b)/64.;          // a small flickering patch is fine, a large one is not
+  float want=smoothstep(2.2,3.4,w.b)*smoothstep(.15,.40,area); w.a=mix(near,want,1.-exp(-uDt/(want>near?.10:.7))); o=w;
 }
 </script>
 <script type="x-shader" id="post-f">

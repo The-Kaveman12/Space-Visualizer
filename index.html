@@ -79,8 +79,8 @@ input[type=range]::-moz-range-track{height:5px;border-radius:3px;background:#fff
 input[type=range]::-moz-range-thumb{width:38px;height:26px;border:0;border-radius:13px;background:#fff}
 #syncbox{display:grid;gap:9px}#syncbox small{display:block;color:var(--dim);font-size:13px;min-height:19px;text-align:center;padding:0 16px 11px;margin-top:-5px}
 #tapbeat{min-height:78px;touch-action:none;border-radius:39px}
-#bar:has(#syncbox:not([hidden])) #checkup,#syncbox:has(#syncask:not([hidden])) #setupagain{display:none}
-#checkup,#setupagain{justify-self:center;font-size:14px;min-height:44px;padding-inline:24px}
+#bar:has(#syncbox:not([hidden])) #more,#syncbox:has(#syncask:not([hidden])) #setupagain{display:none}
+#more{display:flex;justify-content:center;gap:9px}#checkup,#songs,#setupagain{justify-self:center;font-size:14px;min-height:44px;padding-inline:24px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 
 /* ---- Full pages: solid behind, so nothing distracts from timing the clicks and nothing slows the phone check. */
@@ -97,6 +97,11 @@ input[type=range]::-moz-range-thumb{width:38px;height:26px;border:0;border-radiu
 #check table{width:100%;border-collapse:collapse;font-size:13.5px;line-height:1.3;margin-top:10px}#check td{padding:4px 0;vertical-align:top;border-top:1px solid #ffffff1a}
 #checkinfo td:first-child{color:var(--dim);width:32%;padding-right:10px}#checkscenes td+td{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:8px}
 #check .two{margin-top:12px}
+#library>div{max-width:520px;min-height:100%;margin-inline:auto;display:flex;flex-direction:column}#library h2{margin:0;font-size:24px}#library p{margin:4px 0 12px;color:var(--dim);font-size:15px;line-height:1.4}
+#library ul{list-style:none;margin:12px 0;padding:0;flex:1}#library li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:center;padding:10px 0;border-top:1px solid #ffffff1f}
+#library input{grid-column:1;width:100%;min-width:0;font:inherit;font-size:16px;font-weight:600;color:var(--ink);background:none;border:0;border-radius:8px;padding:4px 0;outline:0;text-overflow:ellipsis}#library input:focus{background:#ffffff1a;padding-inline:8px}#library input::placeholder{color:var(--ink);opacity:1}
+#library small{grid-column:1;color:var(--dim);font-size:13px;line-height:1.35}#library li.now small::before{content:"Playing now. ";color:var(--hot)}
+#library li button{grid-column:2;grid-row:1/3;min-height:44px;padding:0 16px;font-size:14px}#library button.sure{background:#fff;color:#17100d;text-shadow:none}#songson{width:100%}
 
 #toast{position:fixed;top:max(20px,4vh,env(safe-area-inset-top));left:50%;translate:-50% 0;width:max-content;max-width:min(440px,calc(100vw - 40px));
   padding:12px 22px;border-radius:26px;font-size:15px;text-align:center;opacity:0;transition:opacity .3s;pointer-events:none}
@@ -167,12 +172,19 @@ input[type=range]::-moz-range-thumb{width:38px;height:26px;border:0;border-radiu
     <div class="two" id="syncask" hidden><button class="drop" id="syncno">No, try another</button><button id="syncyes" class="drop main">Yes, it matches</button></div>
     <button id="setupagain" class="drop quiet" hidden>Set up with clicks instead</button>
   </div>
-  <button id="checkup" class="drop quiet">Check my phone</button>
+  <div id="more"><button id="songs" class="drop quiet">Saved songs</button><button id="checkup" class="drop quiet">Check my phone</button></div>
 </section>
 <section id="setup" class="page" hidden aria-label="Set up this device"><div>
   <h2 id="setuptitle"></h2><p id="setupsay" role="status"></p>
   <button id="pad" hidden></button><div id="dots" hidden></div>
   <div id="setuprow"></div>
+</div></section>
+<section id="library" class="page" hidden aria-label="Saved songs"><div>
+  <h2>Saved songs</h2>
+  <p id="songsay"></p>
+  <button id="songson" aria-pressed="true"></button>
+  <ul id="songlist"></ul>
+  <div class="two"><button id="songsclear">Delete all</button><button id="songsclose">Close</button></div>
 </div></section>
 <section id="check" class="page" hidden aria-label="Check my phone"><div>
   <h2>Check my phone</h2>
@@ -1194,18 +1206,260 @@ class Pattern {
   shown(t){ return this.guess.some(g => g.fired && Math.abs(g.t - t) < .09); }
 }
 
+/* Remembers songs, so that the second time around the visuals know what is coming.
+   While music plays, it keeps a small map of it: a fingerprint every tenth of a second, how loud and full each half second was,
+   and where the kicks, snares and drops fell. No sound is kept. When music starts, the last few seconds are looked up among
+   the saved maps. Nothing here knows about screens or storage, so tests/memory.mjs can score it on whole songs. */
+const HOP = .1, STEP = 5, TINTS = 12, ONES = new Uint8Array(65536); for (let i = 1; i < 65536; i++) ONES[i] = ONES[i >> 1] + (i & 1);
+const ones = x => ONES[x & 65535] + ONES[x >>> 16];
+const wrong = (a, b) => { const x = (a ^ b) >>> 0; return ONES[x & 65535] + ONES[x >>> 16]; };
+
+/* One stretch of music, as it is heard. */
+class Recording {
+  constructor(t, head){
+    this.t0 = t; this.head = head; this.tail = false; this.fresh = false; this.at = [[], [], [], []]; this.fp = this.at[0]; /* at[1..3]: the same fingerprints taken 25, 50 and 75 ms earlier, to find the exact place when looking a song up */ this.loud = []; this.low = []; this.tint = []; this.kicks = []; this.snares = []; this.drops = []; this.bpm = [];
+    this.cell = new Float32Array(32); this.n = 0; this.h = 0; this.sub = 0; this.cells = []; this.new = new Float32Array(32); this.old = new Float32Array(32); this.half = { n: 0, loud: 0, low: 0, tint: new Float32Array(TINTS) };
+  }
+  get length(){ return this.fp.length * HOP; }
+  /* Returns how many fingerprints were completed. */
+  hear(t, db){
+    let made = 0; const to = Math.floor((t - this.t0) / HOP * 4 + 1e-6); while (this.sub < to && made < 50) if (this.close()) made++;
+    let all = 0, low = 0; for (let i = 0; i < 64; i++) { const p = 10 ** (db[i] / 10); all += p; if (i < 15) low += p; }
+    const loud = 10 * Math.log10(all + 1e-14), floor = loud - 48, H = this.half;
+    for (let i = 0; i < 32; i++) this.cell[i] += (Math.max(floor, db[2 * i]) + Math.max(floor, db[2 * i + 1])) / 2;
+    this.n++; H.n++; H.loud += all; H.low += low; for (let k = 0; k < TINTS; k++) { let s = 0; for (let i = 4 + k * 5; i < 9 + k * 5; i++) s += Math.max(floor, db[i]); H.tint[k] += s / 5 - loud; }
+    return made;
+  }
+  close(){                                                                // a fortieth of a second is complete
+    const C = this.cells, x = this.n ? this.cell.map(v => v / this.n) : C[C.length - 1] || this.cell.slice(), N = this.new, O = this.old; C.push(x); this.cell.fill(0); this.n = 0; this.sub++;
+    const a = C[C.length - 17], b = C[C.length - 33]; for (let i = 0; i < 32; i++) { N[i] += x[i] - (a ? a[i] : 0); O[i] += (a ? a[i] : 0) - (b ? b[i] : 0); } if (C.length > 32) C.shift();
+    /* 31 yes-or-no answers: is this pair of neighbouring pitches further apart than it was a moment ago? Volume cancels out. */
+    let f = 0; if (C.length === 32) { let was = 0; for (let i = 0; i < 32; i++) { const d = N[i] - O[i]; if (i && was > d + .01) f |= 1 << (i - 1); was = d; } }
+    const early = (4 - this.sub % 4) % 4; this.at[early].push(f >>> 0); if (early) return false; this.h++;
+    if (this.h % STEP === 0) { const H = this.half, dB = p => 10 * Math.log10(p / Math.max(1, H.n) + 1e-14); this.loud.push(dB(H.loud)); this.low.push(dB(H.low)); for (let k = 0; k < TINTS; k++) this.tint.push(H.tint[k] / Math.max(1, H.n)); H.n = H.loud = H.low = 0; H.tint.fill(0); }
+    return true;
+  }
+  /* The volume was moved. Bring what was heard before to the new level, so it doesn't look like the song changed. */
+  level(db){ for (const L of [this.loud, this.low]) for (let i = 0; i < L.length; i++) L[i] += db; }
+  /* The tempo between two places, if it held steady. */
+  pace(from = 0, to = 1e9, least = 25, last = 1e9){ const B = this.bpm.slice(from, to).filter(x => x > 0).slice(-last).sort((x, y) => x - y); return B.length > least && B[B.length * .85 | 0] < B[B.length * .15 | 0] * 1.04 ? B[B.length >> 1] : 0; }
+  song(from = 0, to = this.fp.length){
+    from = Math.ceil(from / STEP) * STEP; to = Math.floor(to / STEP) * STEP; const a = from * HOP, b = to * HOP, i = from / STEP, j = to / STEP, cut = L => L.filter(e => e[0] >= a && e[0] < b).map(e => [e[0] - a, e[1]]), B = this.bpm.slice(from, to).filter(x => x > 0).sort((x, y) => x - y);
+    return { fp: Uint32Array.from(this.fp.slice(from, to)), loud: Float32Array.from(this.loud.slice(i, j)), low: Float32Array.from(this.low.slice(i, j)), tint: Float32Array.from(this.tint.slice(i * TINTS, j * TINTS)),
+      kicks: cut(this.kicks), snares: cut(this.snares), drops: cut(this.drops), bpm: B.length > 20 ? Math.round(B[B.length >> 1]) : 0, fresh: this.fresh || from > 29, head: this.head || from > 29, tail: this.tail, plays: 1 };
+  }
+}
+
+/* Small enough to keep a hundred of: about 25,000 characters for four minutes. */
+const Pack = {
+  write(s){
+    const n = s.fp.length, m = s.loud.length, ev = [s.kicks, s.snares, s.drops], E = ev.reduce((a, L) => a + L.length, 0), out = new Uint8Array(4 * n + (2 + TINTS) * m + 3 * E), v = new DataView(out.buffer); let k = 0;
+    for (const f of s.fp) { v.setUint32(k, f); k += 4; } const b = x => { out[k++] = Math.min(255, Math.max(0, Math.round(x))); };
+    for (const x of s.loud) b((x + 110) * 2); for (const x of s.low) b((x + 110) * 2); for (const x of s.tint) b((x + 70) * 3);
+    for (const L of ev) for (const [t, p] of L) { v.setUint16(k, Math.min(65535, Math.round(t * 100))); k += 2; b(p * 255); }
+    let text = ''; for (let i = 0; i < out.length; i += 4096) text += String.fromCharCode(...out.subarray(i, i + 4096));
+    const { id, name, made, last, plays, bpm, fresh, head, tail, after } = s; return JSON.stringify({ v: 1, id, name, made, last, plays, bpm, after, fresh, head, tail, n, m, ev: ev.map(L => L.length), data: btoa(text) });
+  },
+  read(text){
+    const s = JSON.parse(text); if (s.v !== 1) throw new Error('unknown map'); const raw = atob(s.data), a = Uint8Array.from(raw, c => c.charCodeAt(0)), v = new DataView(a.buffer); let k = 0;
+    if (a.length !== 4 * s.n + (2 + TINTS) * s.m + 3 * s.ev.reduce((x, y) => x + y, 0)) throw new Error('damaged map');
+    s.fp = new Uint32Array(s.n); for (let i = 0; i < s.n; i++, k += 4) s.fp[i] = v.getUint32(k); const col = (n, f) => { const L = new Float32Array(n); for (let i = 0; i < n; i++) L[i] = f(a[k++]); return L; };
+    s.loud = col(s.m, x => x / 2 - 110); s.low = col(s.m, x => x / 2 - 110); s.tint = col(s.m * TINTS, x => x / 3 - 70);
+    [s.kicks, s.snares, s.drops] = s.ev.map(n => Array.from({ length: n }, () => { const e = [v.getUint16(k) / 100, a[k + 2] / 255]; k += 3; return e; })); delete s.data; delete s.ev; return s;
+  }
+};
+
+/* Reads a whole map with hindsight: how strong each moment is within this song, where its parts begin and which parts
+   are the same, where the drops land, and which of them is the biggest. */
+function plan(s){
+  const n = s.loud.length, dt = STEP * HOP, mean = (L, a, b) => { a = Math.max(0, a); b = Math.min(n, b); let x = 0; for (let i = a; i < b; i++) x += L[i]; return b > a ? x / (b - a) : -110; };
+  const sorted = Float32Array.from(s.loud).sort(), top = sorted[Math.floor(n * .95)] ?? -20, bottom = sorted[Math.floor(n * .08)] ?? -40, span = Math.min(24, Math.max(7, top - bottom));
+  const force = new Float32Array(n); for (let i = 0; i < n; i++) force[i] = Math.min(1, Math.max(0, 1 - (top - mean(s.loud, i - 1, i + 3)) / span));
+  // Every half second as a point: its tone, its bass, its loudness.
+  const D = TINTS + 2, F = new Float32Array(n * D); for (let i = 0; i < n; i++) { for (let k = 0; k < TINTS; k++) { let x = 0, c = 0; for (let j = Math.max(0, i - 2); j < Math.min(n, i + 3); j++) { x += s.tint[j * TINTS + k]; c++; } F[i * D + k] = x / c / 7; } F[i * D + TINTS] = Math.max(-45, mean(s.low, i - 1, i + 2) - top) / 5; F[i * D + TINTS + 1] = Math.max(-45, mean(s.loud, i - 1, i + 2) - top) / 4; }
+  const middle = (a, b) => { const m = new Float32Array(D); a = Math.max(0, a); b = Math.min(n, b); for (let i = a; i < b; i++) for (let k = 0; k < D; k++) m[k] += F[i * D + k] / Math.max(1, b - a); return m; };
+  const apart = (p, q) => { let x = 0; for (let k = 0; k < D; k++) x += (p[k] - q[k]) ** 2; return Math.sqrt(x / D * 6); };
+  // A new part begins where the eight seconds after differ most from the eight before.
+  const W = 16, news = new Float32Array(n); for (let i = 8; i < n - 8; i++) news[i] = apart(middle(i - W, i), middle(i, i + W));
+  const typical = Float32Array.from(news).sort()[n >> 1] || 0, need = Math.max(.75, typical * 1.45), edges = [];
+  for (let i = 8; i < n - 8; i++) { if (news[i] < need) continue; let peak = true; for (let j = Math.max(0, i - 14); j <= Math.min(n - 1, i + 14); j++) if (news[j] > news[i] || news[j] === news[i] && j < i) peak = false; if (peak) edges.push(i * dt); }
+  // On the beat, where the loudness really turns.
+  const snap = t => { const i = Math.round(t / dt); let at = i, best = 0; for (let j = i - 4; j <= i + 4; j++) { const d = Math.abs(mean(s.low, j, j + 3) - mean(s.low, j - 3, j)) + Math.abs(mean(s.loud, j, j + 3) - mean(s.loud, j - 3, j)) - Math.abs(j - i) * .3; if (j > 2 && d > best) { best = d; at = j; } }
+    const t1 = at * dt; let k = null; for (const [u, p] of s.kicks) if (Math.abs(u - t1) < .75 && (!k || Math.abs(u - t1) - p * .3 < Math.abs(k[0] - t1) - k[1] * .3)) k = [u, p]; return k ? k[0] : t1; };
+  const starts = edges.map(snap);
+  // Drops: those noticed while listening that hindsight confirms, and jumps in the bass that went unnoticed.
+  const jump = (t, L, w) => { const i = Math.round(t / dt); return mean(L, i + 1, i + 1 + w) - mean(L, i - w, i - 1); }, seen = [];
+  const rate = t => { const lows = jump(t, s.low, 8), all = jump(t, s.loud, 8), i = Math.round(t / dt), after = mean(force, i + 1, i + 13), before = mean(force, i - 8, i - 1); return { lows, all, after, score: Math.min(1, Math.max(0, lows) / 14) * .35 + Math.min(1, Math.max(0, all) / 9) * .3 + after * .35, real: after > .6 && after > before + .08 }; };
+  for (const [t] of s.drops) { const r = rate(t); if (r.real && (r.lows > 3 || r.all > 2)) seen.push({ t, score: r.score + .08 }); }
+  for (const t of starts) { const r = rate(t); if (t > 6 && r.real && r.lows > 7.5 && r.all > 2.5 && !seen.some(d => Math.abs(d.t - t) < 6)) seen.push({ t, score: r.score }); }
+  for (const d of seen) d.score *= Math.min(1, .55 + d.t / 45) * (.92 + .08 * d.t / (n * dt));          // the first notes of a song are no climax
+  seen.sort((a, b) => a.t - b.t); const most = Math.max(...seen.map(d => d.score), 0); let crown = false;
+  const drops = seen.map(d => { const big = !crown && d.score >= most - 1e-6; if (big) crown = true; return { t: d.t, big, power: big ? 1 : .55 + .3 * d.score / most }; });
+  // The run-up to a drop: from where the energy fell away, or the last eight seconds.
+  for (const d of drops) { const i = Math.round(d.t / dt), after = mean(s.low, i + 1, i + 9); let j = i - 2; while (j > 0 && i - j < 32 && mean(s.low, j - 1, j + 2) < after - 4) j--; const from = j * dt; d.from = Math.min(d.t - 3, Math.max(d.t - 14, from)); }
+  for (const d of drops) if (!starts.some(t => Math.abs(t - d.t) < 5)) starts.push(d.t);
+  const L = [0, ...starts.map(t => drops.find(d => Math.abs(d.t - t) < 5)?.t ?? t)].sort((a, b) => a - b).filter((t, i, A) => !i || t - A[i - 1] > 6 && t < n * dt - 8), kinds = [];
+  const parts = L.map((t, i) => { const a = Math.round(t / dt) + 2, b = Math.round((L[i + 1] ?? n * dt) / dt) - 2, m = middle(a, Math.max(a + 2, b)); let k = kinds.findIndex(q => apart(q, m) < .75); if (k < 0) { k = kinds.length; kinds.push(m); } return { t, kind: k, force: mean(force, a, Math.max(a + 2, b)) }; });
+  return { force, parts, drops, length: s.fp.length * HOP };
+}
+
+/* The collection. keep: { all() -> texts, put(id, text), drop(id) }. */
+class Memory {
+  constructor(keep, most = 120){
+    this.keep = keep; this.most = most; this.on = true; this.songs = []; this.clear();
+    for (const text of keep?.all?.() || []) try { this.songs.push(Pack.read(text)); } catch {}
+  }
+  clear(){ this.pend = this.maybe = null; this.rec = null; this.lock = null; this.hunt = null; this.past = []; this.quiet = 9; this.skip = false; this.hint = null; }
+
+  /* Every slice of sound comes through here, with what the engine made of it. */
+  hear(t, db, f, learn = true){
+    if (!this.on) return;
+    if (this.at !== undefined && t - this.at > 1.2) this.cut(false); this.quiet = f.silent ? this.quiet + Math.min(.2, t - (this.at ?? t)) * (db[8] < -130 && db[30] < -130 ? 2 : 1) : 0; this.at = t;          // true silence counts double: soft music has pauses of its own
+    if (this.quiet > 1.7) { this.quiet0 = true; if (this.rec) this.ended(); return; }
+    if (!this.rec) { if (f.silent) return; this.rec = new Recording(t, this.natural === true); this.rec.fresh = this.quiet0 === true; this.rec.learn = learn && !this.skip; this.lock = null; this.hunt = null; this.next = 35; this.past = []; }
+    const R = this.rec; if (!learn) R.learn = false; let made = R.hear(t, db);
+    for (const e of f.events) { const L = { kick: R.kicks, snare: R.snares, drop: R.drops }[e.type]; if (L) L.push([Math.max(0, e.t - R.t0), e.power]); if (e.type === 'kick' && this.lock) this.trim(e.t); }
+    for (let i = 0; i < made; i++) R.bpm.push(f.bpm || 0);
+    for (; made > 0; made--) this.follow(R.fp.length - made);
+    if (this.pend && R.fp.length - this.pend.from > 500) this.split(); this.search(1.1); if (R.length > 600) this.cut(true);
+  }
+  /* The volume or the output changed: measure the step, so the map stays level. */
+  moved(){ this.step = this.rec ? { i: this.rec.loud.length } : null; }
+
+  /* ---- finding a song */
+  look(s, q, end, every, early = 0){                                                 // how far each place in s is from the last q fingerprints: keeps the best few
+    const Q = this.rec.at[early], best = []; const n = s.fp.length, S = s.fp;
+    for (let j = Math.max(q - 1, 0); j < n; j++) {
+      let bad = 0, seen = 0; const give = 31 * .42; let k = 0;
+      for (; k < q; k += every) { const a = Q[end - k], b = S[j - k]; if (!a || !b) continue; bad += wrong(a, b); seen++; if (seen === 8 && bad > 8 * give) { seen = 0; break; } }
+      if (seen < q / every * .5) continue; const r = bad / seen / 31; if (r < .41) best.push([r, j - end]);
+    }
+    best.sort((a, b) => a[0] - b[0]); const out = []; for (const b of best) { if (!out.some(o => Math.abs(o[1] - b[1]) < 8)) out.push(b); if (out.length > 5) break; } return out;
+  }
+  near(s, o, q, end, early = 0){ const Q = this.rec.at[early]; let bad = 0, seen = 0, luck = 0; for (let k = 0; k < q; k++) { const a = Q[end - k], b = s.fp[end - k + o]; if (a && b) { const x = ones(a) / 31, y = ones(b) / 31; bad += wrong(a, b); luck += x + y - 2 * x * y; seen++; } } return seen > q * .4 ? .5 * bad / 31 / Math.max(luck, seen * .12) : 1; }          // half wrong is what pure luck gives. In sparse music luck does better, so it counts for less
+  exact(s, o, q, end){ let best = { s, o, early: 0, r: 1 }; for (let d = -1; d <= 1; d++) for (let e = 0; e < 4; e++) { const r = this.near(s, o + d, q, end, e); if (r < best.r) best = { s, o: o + d, early: e, r }; } return best; }
+  search(ms){
+    const R = this.rec; if (!R || this.lock || !this.songs.length) return; const clock = () => globalThis.performance?.now?.() ?? Date.now(), until = clock() + ms;
+    if (!this.hunt) { if (R.fp.length < this.next) return; const q = Math.min(R.fp.length - 8, 90); if (q < 25) return; this.hunt = { i: 0, q, end: R.fp.length - 1, found: [], list: this.songs.slice().sort((a, b) => (b === this.hint) - (a === this.hint) || (b.last || 0) - (a.last || 0)) }; }
+    const H = this.hunt;
+    while (H.i < H.list.length) { const s = H.list[H.i++]; for (const e of [0, 2]) for (const [, o] of this.look(s, H.q, H.end, 5, e)) if (!H.found.some(x => x.s === s && Math.abs(x.o - o) < 3)) { const x = this.exact(s, o, H.q, H.end); if (x.r < .4) H.found.push(x); } if (clock() > until) return; }
+    this.hunt = null; this.next = R.fp.length + (R.fp.length < 200 ? 6 : 15); if (!H.found.length) return;
+    H.found.sort((a, b) => a.r - b.r); const best = H.found[0], limit = H.q < 40 ? .30 : H.q < 60 ? .335 : H.q < 85 ? .355 : .365, other = H.found.find(x => x.s !== best.s); this.closest = best.r;
+    if (best.r > limit || other && other.r < best.r + .035) { this.maybe = null; return; }
+    if (!this.agree(R.pace(0, 1e9, 25, 40), best.s.bpm)) { this.maybe = null; return; }          // the same sounds at another speed are another song
+    if (!this.maybe || this.maybe.s !== best.s || !H.found.some(x => x.s === best.s && Math.abs(x.o - this.maybe.o) < 3)) { this.maybe = best; this.next = R.fp.length + 5; return; }          // look twice before believing it
+    // Music repeats itself. Among places that sound alike, trust the one that fits a song playing from its start.
+    const rivals = H.found.filter(x => x.s === best.s && Math.abs(x.o - best.o) > 5 && x.r < best.r + .06), start = [best, ...rivals].find(x => Math.abs(x.o) < 12 && best.s.fresh && R.fresh);
+    this.take(start || best, !rivals.length || !!start);
+  }
+  agree(a, b){ return !a || !b || [1, 2, .5, 1.5, 2 / 3, 4 / 3, .75, 3, 1 / 3].some(k => Math.abs(a / b / k - 1) < .03); }
+  take(x, sure){
+    const R = this.rec, from = Math.max(0, -x.o); this.lock = { s: x.s, o: x.o, early: x.early, fine: x.early * HOP / 4, err: x.r, miss: x.r, luck: .5, sure, from, at: R.fp.length, bad: 0, diffs: [] };
+    this.maybe = null; if (this.pend) { if (this.pend.s === x.s) { this.pend = null; this.past = this.past.filter(p => p.s !== x.s || Math.abs(p.o - x.o) < 4); } else this.split(-x.o); }
+    x.s.last = Date.now(); this.found?.(x.s);
+  }
+  /* Forget the first hops of the recording: they belong to another song. */
+  rebase(hops, head){
+    hops = Math.max(0, Math.round(hops / STEP) * STEP); const R = this.rec; if (!hops) return; const s = hops * HOP;
+    for (const L of R.at) L.splice(0, hops); R.loud.splice(0, hops / STEP); R.low.splice(0, hops / STEP); R.tint.splice(0, hops / STEP * TINTS); R.bpm.splice(0, hops); R.h -= hops; R.sub -= hops * 4; R.t0 += s; R.fresh = true; R.head = head; for (const k of ['kicks', 'snares', 'drops']) R[k] = R[k].filter(e => e[0] >= s).map(e => [e[0] - s, e[1]]);
+    if (this.lock) { this.lock.o += hops; this.lock.from = Math.max(0, this.lock.from - hops); this.lock.at -= hops; } for (const p of this.past) { p.o += hops; p.from -= hops; p.to -= hops; } this.past = this.past.filter(p => p.to > 0); this.next = Math.max(35, this.next - hops); this.hunt = null;
+  }
+
+  /* ---- staying with it */
+  follow(h){                                                              // h: the newest fingerprint
+    const K = this.lock, R = this.rec; if (this.step && R.loud.length >= this.step.i + 4) { const i = this.step.i, m = (a, b) => { let x = 0, c = 0; for (let j = Math.max(0, a); j < b; j++) { x += R.loud[j]; c++; } return c ? x / c : 0; }; if (i > 4) { const d = m(i + 1, i + 4) - m(i - 3, i); for (const L of [R.loud, R.low]) for (let j = 0; j <= i; j++) L[j] += d; } this.step = null; }
+    if (!K) return;
+    if (h - K.at === 150 && K.s.head && -K.o > 30) { const cut = -K.o; this.keepPart(0, cut, true); this.rebase(cut, true); h = this.rec.fp.length - 1; }          // now it is certain: whatever came before this song began is something else
+    const s = K.s, j = h + K.o;
+    if (j >= s.fp.length) { this.leave(h, s.tail); return; }
+    const a = R.at[K.early][h], b = s.fp[j]; if (a && b) { const x = ones(a) / 31, y = ones(b) / 31; K.miss += (wrong(a, b) / 31 - K.miss) * .035; K.luck += (x + y - 2 * x * y - K.luck) * .035; K.err = .5 * K.miss / Math.max(.12, K.luck); K.bad = K.err > .415 ? K.bad + 1 : 0; }
+    if (K.bad > 12 && h - K.at < 200) { this.lock = null; this.next = R.fp.length + 10; return; }          // a mistake. Nothing it touched is kept
+    if (K.bad > 12) { const from = h - 32; this.past.push({ s, o: K.o, from: K.from, to: from, sure: K.sure }); this.lock = null; this.pend = { s, from, end: s.fp.length - K.o }; this.next = R.fp.length + 8; return; }
+    // A second look with a longer memory: was it really this place, or another that sounds the same?
+    if ((h - K.at) % 40 === 39) {
+      const q = Math.min(300, h - Math.max(0, -K.o) - 7); if (q < 30) return; const x = this.exact(s, K.o, q, h);
+      if ((x.o !== K.o || x.early !== K.early) && x.r < this.near(s, K.o, q, h, K.early) - .004) Object.assign(K, { o: x.o, early: x.early, fine: x.early * HOP / 4, diffs: [] });
+      if (!K.sure || h - K.at < 400) {
+        let other = null; for (const e of [0, 2]) for (const [, o] of this.look(s, q, h, q > 120 ? 10 : 5, e)) if (Math.abs(o - K.o) > 5) { const y = this.exact(s, o, q, h); if (!other || y.r < other.r) other = y; }
+        if (other && other.r < x.r - .03) Object.assign(K, { o: other.o, early: other.early, fine: other.early * HOP / 4, diffs: [], err: other.r, miss: other.r, luck: .5 }); else if (!other || other.r > x.r + .05) K.sure = true;
+      }
+    }
+  }
+  /* Kicks give the exact place, to a few thousandths of a second. */
+  trim(t){
+    const K = this.lock, u = t - this.rec.t0 + K.o * HOP, L = K.s.kicks; let a = 0, b = L.length - 1; while (a < b) { const m = (a + b) >> 1; if (L[m][0] < u) a = m + 1; else b = m; }
+    let d = 9; const rough = K.early * HOP / 4; for (const i of [a - 1, a]) if (L[i] && Math.abs(L[i][0] - u - rough) < Math.abs(d - rough)) d = L[i][0] - u; if (Math.abs(d - rough) > .05) return; const D = K.diffs; D.push(d); if (D.length > 15) D.shift(); if (D.length > 3) K.fine = D.slice().sort((x, y) => x - y)[D.length >> 1];
+  }
+  leave(h, over){ const K = this.lock; this.past.push({ s: K.s, o: K.o, from: K.from, to: h, sure: K.sure }); this.lock = null; this.next = 35; if (over && h - K.at > 60) this.pend = { s: K.s, from: h, end: h }; this.next = this.rec.fp.length + 30; }
+  /* The song seems to have changed. Wait before cutting here: if the same song turns up again, only the place was wrong. */
+  split(at = -1){ const p = this.pend; this.pend = null; if (!p || !this.rec) return; p.from = at > p.from - 150 && at < p.from + 60 ? at : Math.min(p.from, p.end); if (p.from < 1) return; this.keepPart(0, p.from, true); this.rebase(p.from, true); }
+
+  /* ---- keeping it */
+  /* Silence. A song that faded or rang out is over; one that stopped dead may only be paused. */
+  ended(){
+    const L = this.rec.loud, top = Math.max(...L.slice(-40), -110); let k = L.length - 1; while (k > 0 && L[k] < top - 40) k--; let m = 0; for (let i = 0; i <= k; i++) m += L[i] / (k + 1);
+    this.rec.tail = k > 8 && Math.min(L[k - 1], L[k - 2]) < m - 8; const whole = this.rec.tail; this.stopped = true; this.cut(whole, (k + 2) * STEP); this.stopped = false; if (whole) this.before = null;
+  }
+  cut(natural, end = 1e9){ if (this.rec) { end = Math.min(end, this.rec.fp.length); if (this.pend) { end -= this.pend.from; this.split(); } if (this.lock) this.past.push({ s: this.lock.s, o: this.lock.o, from: this.lock.from, to: end, sure: this.lock.sure }); this.keepPart(0, end, natural); } this.rec = this.lock = this.hunt = this.maybe = this.pend = null; this.past = []; this.quiet0 = this.quiet > 1; this.natural = natural; this.skip = false; this.hint = null; }
+  keepPart(from, to, tail){
+    const R = this.rec; for (const p of this.past) { const e = Math.floor((p.s.fp.length - p.o) / STEP) * STEP; if (!p.s.tail && this.songs.includes(p.s) && p.to - p.from > 150 && e > from + 150 && e < to - 150 && !this.agree(R.pace(e + 100, to), p.s.bpm)) { p.s.tail = true; this.keepPart(from, e, true); return this.keepPart(e, to, tail); } }          // it ran on past the end of the map at another tempo: that was the next song
+    const old = this.past.filter(p => p.to - p.from > 150 && this.songs.includes(p.s) && p.from < to && p.to > from); this.past = this.past.filter(p => !old.includes(p));
+    for (const p of old) { if (tail !== undefined && this.stopped && Math.abs(p.s.fp.length - p.o - to) < 15) p.s.tail = true; } for (const p of old) if (!p.counted) {          // it stopped at the same place as last time, so that is its end
+      p.counted = true; if (p.to - p.from > 300) p.s.plays++; this.save(p.s); }
+    if (!R.learn || to - from < 400) return; const was = R.tail; R.tail = tail; let s = R.song(from, to); R.tail = was;
+    const same = [...new Set(old.map(p => p.s))];
+    if (same.length === 1 || same.length > 1 && old.every((p, i) => !i || p.s === old[i - 1].s || p.s.after === old[i - 1].s.id && this.agree(p.s.bpm, old[i - 1].s.bpm))) {      // it was known: add whatever is new
+      let whole = s, o = 0, grew = false; for (const p of old) { if (!p.sure) continue; const j = this.join(p.s, whole, p.o + from - o); if (!j) continue; whole = j.s; o = j.o; grew ||= j.grew; }
+      if (!grew && same.length === 1) return; const first = same.find(x => x.name) || same[0]; Object.assign(whole, { id: first.id, name: first.name, made: first.made, last: Date.now(), plays: Math.max(...same.map(x => x.plays)) });
+      for (const x of same) if (x !== first) this.forget(x.id, true); this.songs[this.songs.indexOf(first)] = whole; if (this.lock?.s === first) this.lock.s = whole; this.save(whole); return whole;
+    }
+    if (same.length > 1) return; return this.add(s);
+  }
+  /* a: the saved map, b: the new one, starting o hops into a. Keeps a and adds what b has before and after it. */
+  join(a, b, o){
+    const na = a.fp.length, nb = b.fp.length, before = a.head ? 0 : Math.max(0, -o), after = a.tail ? 0 : Math.max(0, o + nb - na); if (before < 50 && after < 50) return { s: a, o: 0, grew: false };
+    const pre = Math.floor(before / STEP) * STEP, post = Math.floor(after / STEP) * STEP, pick = (A, B, u, k) => { const out = []; const half = Math.round(o / u); for (let i = -pre / u; i < (na + post) / u; i++) for (let c = 0; c < k; c++) out.push(i >= 0 && i < na / u ? A[i * k + c] : B[Math.max(0, Math.min(nb / u - 1, i - half)) * k + c]); return out; };
+    let d = 0, c = 0; for (let i = Math.max(0, Math.round(o / STEP)); i < Math.min(a.loud.length, Math.round((o + nb) / STEP)); i++) { const x = b.loud[i - Math.round(o / STEP)]; if (x !== undefined) { d += a.loud[i] - x; c++; } } d = c ? d / c : 0; const up = L => L.map(x => x + d);
+    const T = na * HOP, P = pre * HOP, ev = k => [...b[k].map(e => [e[0] + o * HOP, e[1]]).filter(e => (e[0] < 0 || e[0] >= T) && e[0] >= -P && e[0] < T + post * HOP), ...a[k]].map(e => [e[0] + P, e[1]]).sort((x, y) => x[0] - y[0]);
+    return { grew: true, o: pre ? -pre : 0, s: { fp: Uint32Array.from(pick(a.fp, b.fp, 1, 1)), loud: Float32Array.from(pick(a.loud, up(b.loud), STEP, 1)), low: Float32Array.from(pick(a.low, up(b.low), STEP, 1)), tint: Float32Array.from(pick(a.tint, b.tint, STEP, TINTS)), kicks: ev('kicks'), snares: ev('snares'), drops: ev('drops'), bpm: a.bpm || b.bpm, fresh: pre > 0 ? b.fresh : a.fresh, head: a.head || pre > 0 && b.head, tail: a.tail || post > 0 && b.tail } };
+  }
+  add(s, name = ''){
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); Object.assign(s, { id, name: s.name || name, made: Date.now(), last: Date.now(), plays: s.plays ?? 1 }); this.songs.push(s); if (this.before) s.after = this.before; this.before = s.id;
+    while (this.songs.length > this.most) this.oldest(s); this.save(s); return s;
+  }
+  oldest(not){ const L = this.songs.filter(x => x !== not && x !== this.lock?.s).sort((a, b) => (a.last || 0) - (b.last || 0))[0]; if (L) this.forget(L.id, true); return !!L; }
+  save(s){ for (let i = 0; i < 12; i++) try { this.keep?.put?.(s.id, Pack.write(s)); s.kept = true; return; } catch { if (!this.oldest(s)) break; } s.kept = false; }       // full: make room by letting go of the song unheard for longest
+  rename(id, name){ const s = this.songs.find(x => x.id === id); if (s) { s.name = name; this.save(s); } }
+  /* Deleting the song that is playing also means not learning it again until it ends. */
+  forget(id, quietly){ const s = this.songs.find(x => x.id === id); if (!s) return; this.songs = this.songs.filter(x => x !== s); this.past = this.past.filter(p => p.s !== s); this.hunt = null; this.keep?.drop?.(id); if (this.lock?.s === s) { this.lock = null; if (!quietly) this.unlearn(); } }
+  /* Is this song, analysed from a file, already saved? */
+  twin(s){
+    const was = this.rec, q = Math.min(90, s.fp.length - 10), end = Math.min(s.fp.length - 1, Math.max(q + 8, s.fp.length >> 1)); let best = null; if (q < 60) return null; this.rec = { at: [s.fp] };
+    for (const x of this.songs) for (const [, o] of this.look(x, q, end, 5)) for (const d of [-1, 0, 1]) { const r = this.near(x, o + d, q, end); if (r < .33 && (!best || r < best.r)) best = { s: x, r }; } this.rec = was; return best?.s ?? null;
+  }
+  forgetAll(){ for (const s of this.songs) this.keep?.drop?.(s.id); this.songs = []; this.lock = this.hunt = null; this.past = []; this.unlearn(); }
+  unlearn(){ if (this.rec) this.rec.learn = false; this.skip = !!this.rec; }
+
+  /* ---- using it. t: the moment in the live sound that is being shown. Null unless the place in the song is certain. */
+  place(t){
+    const K = this.lock; if (!K || !K.sure || K.err > .39) return null; const P = K.s.plan ??= plan(K.s), u = t - this.rec.t0 + K.o * HOP + K.fine; if (u < 0 || u > P.length) return null;
+    const F = P.force, x = Math.min(F.length - 1.001, u / (STEP * HOP)), i = x | 0, next = P.drops.find(d => d.t > u), run = next && u > next.from ? (u - next.from) / (next.t - next.from) : 0;
+    return { u, plan: P, song: K.s, force: F[i] + ((F[i + 1] ?? F[i]) - F[i]) * (x - i), rise: run ** 1.6 * (next?.power ?? 0), next };
+  }
+}
+
 /* Shows the engine's findings at the moment the listener hears them.
    delay > 0: the app hears the music before the ear does (Bluetooth), so everything waits its turn.
    delay < 0: the app is behind the ear, so steady beats are fired from the tempo instead of the sound. */
 const ACC = [4, .72, .97, .9];         // how fast the loudest hit is forgotten; share of it needed on the beat, off it, without a beat
 class Stage {
-  constructor(gate){
-    this.engine = new Engine(gate); this.frames = []; this.queue = []; this.kicks = []; this.onsets = [];
+  constructor(gate, memory = null){
+    this.memory = memory; this.known = null; this.power = 1; this.engine = new Engine(gate); this.frames = []; this.queue = []; this.kicks = []; this.onsets = [];
     this.now = 0; this.plan = { kick: new Pattern(), snare: new Pattern() }; this.lastGlow = -9; this.lastKick = -9;
     Object.assign(this, { spec: new Float32Array(64), bass: 0, mid: 0, treb: 0, level: 0, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, force: 0, hits: {}, silent: true });
   }
   hear(t, db){
-    const f = this.engine.push(t, db); this.frames.push(f); this.gap = Math.max((this.gap || 0) * .999, t - (this.heardAt ?? t)); this.count = (this.count || 0) + 1; this.heardAt = t; if (this.frames.length > 200) this.frames.shift();
+    const f = this.engine.push(t, db); if (this.memory) { const T = this.engine.tempo; f.bpm = T.sure > .5 ? 60 / T.period : 0; this.memory.hear(t, db, f, this.learn); } this.frames.push(f); this.gap = Math.max((this.gap || 0) * .999, t - (this.heardAt ?? t)); this.count = (this.count || 0) + 1; this.heardAt = t; if (this.frames.length > 200) this.frames.shift();
     for (const e of f.events) { this.queue.push(e); this.plan[e.type]?.heard(e.t, e.power); if (e.type !== 'hat') { this.onsets.push({ t: e.t, power: e.power * (e.type === 'kick' ? 1 : .5) }); if (this.onsets.length > 80) this.onsets.shift(); } }
   }
   strike(name, power){
@@ -1240,17 +1494,38 @@ class Stage {
     for (let i = 0; i < 64; i++) S[i] = Math.max(peak ? peak[i] : 0, S[i] * Math.exp(-dt * (peak ? 11 : 3)));
     if (last) { this.lastFrame = now; this.bass = ease(this.bass, last.bass, last.bass > this.bass ? .012 : .07); this.mid = ease(this.mid, last.mid, .04); this.treb = ease(this.treb, last.treb, .03); this.level = ease(this.level, last.level, .15); this.tension = last.tension; this.silent = last.silent; }
 
-    const T = this.engine.tempo, lead = Math.min(.32, Math.max(0, -delay));
+    const T = this.engine.tempo, lead = Math.min(.32, Math.max(0, -delay)), M = this.remember(now - delay, dt);
     for (const name of ['kick', 'snare']) {                              // running late: lead with the pattern
+      if (M && lead > .005) { this.fromMap(name, M, now, lead); continue; }
       const P = this.plan[name], power = P.look(now, lead, T, this.silent); if (!power) continue;
       this.strike(name, power); if (name === 'kick') { this.lastKick = now; this.accent(now + lead, power, true); }
     }
     while (this.queue.length && this.queue[0].t <= at) {
       const e = this.queue.shift(); if (at - e.t > .25) continue;
+      if (M && e.type === 'drop') { this.strike('kick', 1); continue; }       // the map has its own, and knows which are real
       if (this.plan[e.type]?.shown(e.t)) continue;                       // already on screen, right on time
       if (e.type === 'kick') { this.lastKick = now; this.accent(e.t, e.power); }
       this.strike(e.type, e.power); if (e.type === 'drop') { this.rush = 1; this.strike('kick', 1); this.lastGlow = now + .7; }   // the drop is its own flash
     }
+  }
+  /* A song it has heard before. The run-up climbs all the way to the drop and peaks on it, a new part is announced just before it
+     begins, and quiet parts stay quiet, so the song's biggest moment is also the biggest on screen. */
+  remember(t, dt){
+    const M = this.memory?.place(t) ?? null, was = this.known, near = M && was && was.song === M.song && M.u >= was.u - .05 && M.u - was.u < 1;
+    this.known = M; this.power += ((M ? .55 + .45 * M.force : 1) - this.power) * (1 - Math.exp(-dt / (M ? .5 : 1.5)));
+    if (!M) return null;
+    this.climb = (this.climb ?? this.tension) + (M.rise - (this.climb ?? this.tension)) * (1 - Math.exp(-dt / .12)); this.tension = this.climb;
+    if (!near) { this.part = null; return M; }
+    for (const d of M.plan.drops) if (d.t > was.u && d.t <= M.u) { this.strike('drop', d.power); this.hits.big = d.big; this.rush = d.power; this.climb = 0; this.strike('kick', 1); this.lastGlow = this.now + .7; }
+    for (const p of M.plan.parts) if (p.t - .2 > was.u && p.t - .2 <= M.u && !M.plan.drops.some(d => Math.abs(d.t - p.t) < .5)) this.hits.part = p;
+    this.nextPart = M.plan.parts.find(p => p.t > M.u + .2)?.t - M.u;
+    return M;
+  }
+  /* The app hears this late (a microphone, say), but it knows the song, so it can show each hit when it really falls. */
+  fromMap(name, M, now, lead){
+    const L = M.song[name + 's'], was = this['from' + name] ?? M.u, P = this.plan[name]; this['from' + name] = M.u; if (Math.abs(M.u - was) > .5) return; let a = 0, b = L.length; while (a < b) { const m = (a + b) >> 1; if (L[m][0] <= was) a = m + 1; else b = m; }
+    for (; a < L.length && L[a][0] <= M.u; a++) { const [t, power] = L[a]; this.strike(name, power); P.guess.push({ t: now + lead - (M.u - t), fired: true, judged: true, kind: 0 }); if (name === 'kick') { this.lastKick = now; this.accent(now + lead, power, true); } }
+    while (P.guess.length && now > P.guess[0].t + 1) P.guess.shift();
   }
 }
 
@@ -1324,9 +1599,14 @@ const BANDS = 64, HISTORY = 128;
 let onSound = null;                    // also handed every slice of sound while a device is being set up
 const phone = window.SpaceAudio;      // present only inside the Android app, which hears the phone's own output
 let phoneReply = null;
+const memory = new Memory({
+  all(){ const out = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('sv-song-')) out.push(localStorage.getItem(k)); } } catch {} return out; },
+  put(id, text){ localStorage.setItem('sv-song-' + id, text); }, drop(id){ try { localStorage.removeItem('sv-song-' + id); } catch {} }
+});
+memory.on = store.get('memory') !== '0';
 const audio = {
   ctx: null, analyser: null, stop: null, kind: null,
-  stage: new Stage(-84), clock: () => performance.now() / 1000, quiet: 0, late: 0,
+  stage: new Stage(-84), song: null, power: 1, clock: () => performance.now() / 1000, quiet: 0, late: 0,
   route: { id: 'here', name: 'This device', latency: 0, bluetooth: false, volume: -1 }, routeAt: 0,
   boosted: false, spec: new Float32Array(BANDS), bass: 0, mid: 0, treb: 0, level: 0, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, hits: {},
 
@@ -1338,7 +1618,7 @@ const audio = {
     }
     await this.ctx.resume();
   },
-  use(kind, stop){ this.stop?.(); this.kind = kind; this.stop = stop; this.quiet = 0; this.stage = new Stage(this.gate()); this.routeAt = 0; },
+  use(kind, stop){ this.stop?.(); this.kind = kind; this.stop = stop; this.quiet = 0; memory.cut(false); memory.clear(); this.stage = new Stage(this.gate(), memory); this.routeAt = 0; },
 
   async mic(){
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('insecure');
@@ -1365,7 +1645,7 @@ const audio = {
     await this.open();
     const el = new Audio(), n = this.ctx.createMediaElementSource(el); let i = 0, url, bad = 0;
     n.connect(this.analyser); n.connect(this.ctx.destination);
-    const play = () => { if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(list[i]); el.src = url; el.play().catch(() => {}); };
+    const play = () => { if (url) URL.revokeObjectURL(url); studyFile(list[i]); url = URL.createObjectURL(list[i]); el.src = url; el.play().catch(() => {}); };
     el.onplaying = () => { bad = 0; };
     el.onended = () => { i = (i + 1) % list.length; play(); };
     el.onerror = () => { if (!el.getAttribute('src')) return; toast(`Couldn't play ${list[i].name}`); if (++bad < list.length) { i = (i + 1) % list.length; play(); } };
@@ -1381,7 +1661,7 @@ const audio = {
   pull(now){
     if (this.fromApp()) {
       const s = phone.frames(), out = [];                   // 65 characters a frame: age in ms (and whether it was boosted), then 64 bands
-      for (let k = 0; k + 65 <= s.length; k += 65) { const db = new Float32Array(64); for (let i = 0; i < 64; i++) db[i] = (s.charCodeAt(k + 1 + i) - 1) / 2 - 140; const c = s.charCodeAt(k), boosted = c >= 8192; if (boosted !== this.boosted) { this.boosted = boosted; this.stage.engine.relearn(); } out.push({ t: now - (c - (boosted ? 8192 : 0) - 1) / 1000, db }); }
+      for (let k = 0; k + 65 <= s.length; k += 65) { const db = new Float32Array(64); for (let i = 0; i < 64; i++) db[i] = (s.charCodeAt(k + 1 + i) - 1) / 2 - 140; const c = s.charCodeAt(k), boosted = c >= 8192; if (boosted !== this.boosted) { this.boosted = boosted; this.stage.engine.relearn(); memory.moved(); } out.push({ t: now - (c - (boosted ? 8192 : 0) - 1) / 1000, db }); }
       return out;
     }
     if (this.ctx.state !== 'running') return [];
@@ -1401,23 +1681,43 @@ const audio = {
     if (!phone?.route || now - this.routeAt < 1) return; this.routeAt = now;
     let r; try { r = JSON.parse(phone.route()); } catch { return; }
     const was = this.route; this.route = r;
-    if (r.id !== was.id) { this.stage.engine.relearn(); onRoute(); } else if (r.volume !== was.volume && this.kind === 'direct') this.stage.engine.relearn();
+    if (r.id !== was.id) { this.stage.engine.relearn(); onRoute(); } else if (r.volume !== was.volume && this.kind === 'direct') { this.stage.engine.relearn(); memory.moved(); }
   },
 
   update(dt){
     const now = this.clock(); this.checkRoute(now);
     if (this.kind) {
-      const G = this.stage; G.engine.gate = this.gate();
+      const G = this.stage; G.engine.gate = this.gate(); G.memory = setup.on ? null : memory; G.learn = this.kind !== 'mic' && this.kind !== 'demo';          // a room is full of other sounds, so songs heard through the microphone are recognized but never saved
       for (const f of this.pull(now)) { G.hear(f.t, f.db); onSound?.(f); }
       G.tick(now, this.delay());
-      for (const k of ['spec', 'bass', 'mid', 'treb', 'level', 'tension', 'kick', 'glow', 'snare', 'hat', 'drop', 'rush', 'force', 'hits']) this[k] = G[k];
+      for (const k of ['spec', 'bass', 'mid', 'treb', 'level', 'tension', 'kick', 'glow', 'snare', 'hat', 'drop', 'rush', 'force', 'hits', 'power', 'nextPart']) this[k] = G[k]; this.song = G.known;
+      for (const k of ['level', 'bass', 'mid', 'treb', 'kick', 'glow', 'snare']) this[k] *= this.power;          // in a song it knows, quiet parts stay quiet
     } else {                                              // idle: a slow breath behind the start screen
       for (let i = 0; i < BANDS; i++) this.spec[i] = .4 + .25 * Math.sin(now * .9 + i * .35) * Math.sin(now * .37 + i * .13);
-      Object.assign(this, { bass: .15, mid: .15, treb: .15, level: .25, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, force: 0, hits: {} });
+      Object.assign(this, { bass: .15, mid: .15, treb: .15, level: .25, tension: 0, kick: 0, glow: 0, snare: 0, hat: 0, drop: 0, rush: 0, force: 0, hits: {}, song: null, power: 1 });
     }
-    this.quiet = ['mic', 'direct', 'capture'].includes(this.kind) && this.level < .03 ? this.quiet + dt : 0;
+    this.quiet = ['mic', 'direct', 'capture'].includes(this.kind) && this.stage.level < .03 ? this.quiet + dt : 0;
   }
 };
+
+/* A song file can be read from end to end before it is over: its map is ready within seconds of pressing play. */
+let studying = 0;
+async function studyFile(file){
+  const turn = ++studying; if (!memory.on || file.size > 9e7) return;
+  try {
+    const sound = await audio.ctx.decodeAudioData(await file.arrayBuffer()); if (turn !== studying || sound.duration > 780 || sound.duration < 40) return;
+    const mix = sound.getChannelData(0).slice(), n = sound.numberOfChannels; for (let c = 1; c < n; c++) { const y = sound.getChannelData(c); for (let i = 0; i < mix.length; i++) mix[i] += y[i]; } if (n > 1) for (let i = 0; i < mix.length; i++) mix[i] /= n;
+    const code = $('engine').textContent + ';onmessage = e => { const { x, rate } = e.data, E = new Engine(-84), M = new Memory(null), n = Math.round(rate * .0213), hear = (t, db) => { const f = E.push(t, db), T = E.tempo; f.bpm = T.sure > .5 ? 60 / T.period : 0; M.hear(t, db, f); }; let t = 1;'
+      + 'for (let k = n; k < x.length; k += rate / 100, t += .01) hear(t, Bands(x.subarray(Math.round(k) - n, Math.round(k)), rate)); const none = new Float32Array(64).fill(-140); for (let i = 0; i < 300; i++, t += .01) hear(t, none);'
+      + 'postMessage(M.songs.map(s => Pack.write(s))); };';
+    const at = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), W = new Worker(at); W.onerror = () => { W.terminate(); URL.revokeObjectURL(at); };
+    W.onmessage = e => {
+      W.terminate(); URL.revokeObjectURL(at); if (!memory.on || turn !== studying) return; const name = file.name.replace(/\.[^.]+$/, '').slice(0, 80);
+      e.data.forEach((text, i) => { const s = Pack.read(text), old = memory.twin(s); s.plays = 0; if (old) { if (!old.name) memory.rename(old.id, name); } else memory.add(s, e.data.length > 1 ? `${name} (${i + 1})` : name); if (!i) memory.hint = old || s; }); if (songsOpen()) listSongs();
+    };
+    W.postMessage({ x: mix, rate: sound.sampleRate }, [mix.buffer]);
+  } catch {}
+}
 
 /* A small generative synth track, so there is always something to fly through. */
 function synth(ctx, out){
@@ -1630,9 +1930,17 @@ function go(i){
 
 /* The drop: jump straight to a new scene (or new colours) at full warp, with every shockwave at once. */
 function onDrop(){
-  const v = view; if (v.calm) return; shock(); shock();
-  if (v.auto && v.sceneAge > 12 && !travelling() && ready(SCENES[(v.want + 1) % SCENES.length])) { go(v.want + 1); arrive(); } else v.dropPal = v.dropPal ? 0 : 2;
-  v.warp = .5; v.warpDir = -1;
+  const v = view, big = !audio.song || audio.hits.big; if (v.calm) return; shock(); if (big) shock();
+  const to = sceneFor(audio.song?.plan.parts.find(p => Math.abs(p.t - audio.song.u) < 1));
+  if (v.auto && v.sceneAge > 12 && !travelling() && to !== v.want && ready(SCENES[to])) { go(to); arrive(); } else if (big) v.dropPal = v.dropPal ? 0 : 2;
+  v.warp = big ? .5 : .36; v.warpDir = -1;
+}
+/* In a song it knows, every kind of part gets a scene of its own: when the chorus comes back, so does its scene. */
+function sceneFor(part){
+  const n = SCENES.length, next = (view.want + 1) % n, S = audio.song?.song; if (!part || !S) return next;
+  if (view.cast?.song !== S.id) view.cast = { song: S.id, by: {} }; const by = view.cast.by, used = Object.values(by);
+  if (by[part.kind] === undefined) { let i = next, tries = 0; while (used.includes(i) && tries++ < n) i = (i + 1) % n; by[part.kind] = i; }
+  return ready(SCENES[by[part.kind]]) ? by[part.kind] : next;
 }
 
 /* On tour, the pull-back plays until the universe has landed as a light on the planet. A drop on the way launches it outward instead of cutting away. */
@@ -1661,14 +1969,16 @@ function step(dt){
   v.rowT += dt * 60;
   while (v.rowT >= 1) {
     v.rowT -= 1; v.row = (v.row + 1) % HISTORY;
-    for (let i = 0; i < BANDS; i++) rowBuf[i] = Math.pow(a.spec[i], 1.5) * 255;   // extra contrast: quiet stays dark
+    for (let i = 0; i < BANDS; i++) rowBuf[i] = Math.pow(a.spec[i], 1.5) * 255 * (.3 + .7 * a.power);   // extra contrast: quiet stays dark
     bind(0, histTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, v.row, BANDS, 1, gl.RED, gl.UNSIGNED_BYTE, rowBuf);
   }
   // Scene change: accelerate, swap at full speed, slow down again.
   if (v.warpDir > 0) { v.warp += dt * 5; if (v.warp >= 1) { v.warp = 1; arrive(); v.warpDir = -1; } }
   else if (v.warpDir < 0) { v.warp -= dt * 4.5; if (v.warp <= 0) { v.warp = 0; v.warpDir = 0; } }
   // On tour, scenes change on a kick, and wait if a build-up is under way: the drop will take the jump.
-  if (v.auto && a.kind && a.tension < .15 && v.sceneAge > 40 && (a.hits.kick || v.sceneAge > 55) && !travelling()) go(v.want + 1);
+  // In a song it knows, they change where the song itself moves on, and the timer steps back.
+  if (v.auto && a.hits.part && v.sceneAge > 12 && !travelling()) go(sceneFor(a.hits.part));
+  if (v.auto && a.kind && a.tension < .15 && v.sceneAge > (a.song && a.nextPart < 30 ? 80 : 40) && (a.hits.kick || v.sceneAge > 55) && !travelling()) go(v.want + 1);
 
   const pal = PALETTES[(SCENES[v.scene].pal + v.paletteShift + v.dropPal) % PALETTES.length], k = 1 - Math.exp(-dt * (a.drop > .3 ? 14 : 3.5));
   for (let c = 0; c < 3; c++) for (let j = 0; j < 3; j++) v.colors[c][j] += (pal[c][j] - v.colors[c][j]) * k;
@@ -1841,7 +2151,7 @@ function loop(now){
   step(Math.min(Math.max(1, Math.round(ms / slot)) * slot, 100) / 1000);            // whole refreshes only, so motion never jitters
   const q = clockIn(); draw(); if (q) gl.endQuery(pace.timer.TIME_ELAPSED_EXT);
   if (audio.quiet > 7 && !setup.on) { audio.quiet = -25; toast(quietHelp(), 7000); }
-  syncPanel(); setupTick(); if (!bar.classList.contains('off')) swatch(); checkup(ms); hideSoon();
+  syncPanel(); setupTick(); if (!bar.classList.contains('off')) swatch(); checkup(ms); songsTick(); hideSoon();
 }
 
 function quietHelp(){
@@ -1942,6 +2252,37 @@ $('mirror').onclick = () => press('mirror', view.kalOn = !view.kalOn);
 $('auto').onclick = () => { press('auto', view.auto = !view.auto); view.sceneAge = 0; };
 $('calm').onclick = () => { press('calm', view.calm = !view.calm); store.set('calm', view.calm ? '1' : '0'); };
 $('full').onclick = async () => { try { document.fullscreenElement ? await document.exitFullscreen() : await document.documentElement.requestFullscreen(); } catch { toast('Full screen isn\'t available here.'); } };
+/* Saved songs. The app can't see what a song is called, so a song has a name only if it came from a file or you give it one. */
+const songsOpen = () => !$('library').hidden, clockText = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+let songsAt = '';
+function sureFirst(b, act){                              // deleting takes two taps
+  b.onclick = () => { if (b.classList.contains('sure')) { act(); return; } const was = b.textContent; b.classList.add('sure'); b.textContent = 'Tap to confirm'; setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = was; } }, 3000); };
+}
+function songState(){
+  const M = memory, R = M.rec; if (!M.on) return 'Off'; if (!audio.kind || !R) return 'Waiting for music'; if (M.lock) return M.lock.sure ? `Known, at ${clockText(audio.song?.u ?? 0)} of ${clockText(M.lock.s.fp.length * HOP)}` : 'Known, finding the place';
+  return !R.learn ? (audio.kind === 'mic' ? 'Not learning (microphone)' : 'Not learning this one') : `Learning, ${clockText(R.length)}`;
+}
+function listSongs(){
+  const M = memory, now = M.lock?.s, L = M.songs.slice().sort((a, b) => (b === now) - (a === now) || (b.last || 0) - (a.last || 0)); songsAt = M.on + '|' + now?.id + '|' + L.map(s => s.id + s.fp.length).join();
+  $('songsay').textContent = !M.on ? 'Song memory is off. Nothing new is saved or recognized.' : L.length ? 'When one of these plays again, the visuals know what is coming. Only the beat, loudness and shape of a song are kept, never its sound, and it all stays on this device.'
+    : 'Nothing saved yet. Play a song for at least 40 seconds and it will appear here when it ends. Only its beat, loudness and shape are kept, never its sound.';
+  $('songson').textContent = M.on ? 'Remembering songs: on' : 'Remembering songs: off'; press('songson', M.on); $('songsclear').disabled = !L.length;
+  $('songlist').replaceChildren(...L.map(s => {
+    const li = document.createElement('li'), name = document.createElement('input'), small = document.createElement('small'), b = document.createElement('button'), P = s.plan ??= plan(s), many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    li.classList.toggle('now', s === now); name.value = s.name || ''; name.placeholder = 'Song from ' + new Date(s.made).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); name.maxLength = 80; name.setAttribute('aria-label', 'Song name'); name.enterKeyHint = 'done';
+    name.onchange = () => M.rename(s.id, name.value.trim()); name.onkeydown = e => { if (e.key === 'Enter') name.blur(); };
+    small.textContent = [clockText(s.fp.length * HOP), s.bpm && s.bpm + ' BPM', many(P.parts.length, 'part'), P.drops.length && many(P.drops.length, 'drop'), s.plays ? `played ${s.plays === 1 ? 'once' : s.plays + ' times'}` : 'not played through yet'].filter(Boolean).join(', ') + (s.kept === false ? '. Not stored: the device is full' : '');
+    b.textContent = 'Delete'; b.setAttribute('aria-label', `Delete ${s.name || name.placeholder}`); sureFirst(b, () => { M.forget(s.id); listSongs(); }); li.append(name, small, b); return li;
+  }));
+}
+$('songs').onclick = () => { $('library').hidden = false; bar.classList.add('off'); listSongs(); };
+$('songsclose').onclick = () => { $('library').hidden = true; };
+$('songson').onclick = () => { memory.on = !memory.on; if (!memory.on) memory.clear(); store.set('memory', memory.on ? '1' : '0'); listSongs(); };
+sureFirst($('songsclear'), () => { memory.forgetAll(); $('songsclear').classList.remove('sure'); $('songsclear').textContent = 'Delete all'; listSongs(); });
+function songsTick(){ if (songsOpen() && !$('songlist').contains(document.activeElement) && !$('songlist').querySelector('.sure') && songsAt !== memory.on + '|' + memory.lock?.s?.id + '|' + memory.songs.slice().sort((a, b) => (b === memory.lock?.s) - (a === memory.lock?.s) || (b.last || 0) - (a.last || 0)).map(s => s.id + s.fp.length).join()) listSongs(); }
+memory.found = () => { if (!store.get('met') && !setup.on) { store.set('met', '1'); toast("I've heard this one before, so the visuals know what's coming.", 6000); } };
+document.addEventListener('visibilitychange', () => { if (document.hidden) memory.cut(false); }); addEventListener('pagehide', () => memory.cut(false));
+
 /* Check my phone: visits every scene for a few seconds and puts what it measured on one screen. */
 const probe = { on: false, i: 0, t: 0, rows: [], line: [], back: null, drawn: 0, frames: 0 };
 function openCheck(){
@@ -1970,7 +2311,7 @@ function checkup(ms){
     ['Listening', `${how}${about.sound && a.fromApp() ? ` ${about.sound.replace(/^(direct|backup),? ?/, '').replace(/, repeats \d+/, '')}` : ''}${about.volume ? ', volume ' + about.volume : ''}`],
     ['Hearing', a.level > .03 ? `Yes, level ${Math.round(a.level * 100)}%` : 'Nothing right now'], ['Sound feed', feedText(a, about, now)],
     ['Plays through', `${a.route.name}, reports ${phone ? a.route.latency : Math.round(a.known() * 1000)} ms`], ['Sync', synced === null ? (a.route.bluetooth ? 'Not set. Tap Sync to line it up' : 'Not adjusted') : `Adjusted by ${synced} ms`],
-    ['Beats', `${beats} in 8 s, ${T.sure > .5 ? Math.round(60 / T.period) + ' BPM' : 'no steady tempo'}`]];
+    ['Beats', `${beats} in 8 s, ${T.sure > .5 ? Math.round(60 / T.period) + ' BPM' : 'no steady tempo'}`], ['Song memory', `${songState()}, ${memory.songs.length} saved`]];
   P.info = info; fill($('checkinfo'), info);
   const heads = [['Scene', 'Frames/s', 'Late', 'Detail, draw time']], rows = SCENES.map((s, i) => { const r = P.rows[i]; return r ? [s.name, r.fps, r.late + '%', Math.min(100, r.px) + '%' + (r.gpu ? `, ${r.gpu.toFixed(1)} ms` : '')] : [s.name, i === P.i ? 'testing' : '', '', '']; });
   P.table = heads.concat(rows); fill($('checkscenes'), P.table);
@@ -2118,7 +2459,7 @@ function warmUp(){
   if (next) setTimeout(warmUp, 350);
 }
 setTimeout(warmUp, 1500);
-window.viz = { audio, view, step, draw, go, shock, SCENES, pace, tune, opened, shots: SHOTS, refresh, beatMs, sceneProgram, arrive, pause(){ running = false; } };
+window.viz = { memory, studyFile, audio, view, step, draw, go, shock, SCENES, pace, tune, opened, shots: SHOTS, refresh, beatMs, sceneProgram, arrive, pause(){ running = false; } };
 requestAnimationFrame(t => {
   last = t; loop(t); document.body.classList.add('lit'); start.removeEventListener('click', window.early); if (phone) console.warn('ready');
   const id = window.early.id; if (id) { $(id).style.opacity = ''; $(id).click(); }

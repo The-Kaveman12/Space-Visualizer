@@ -1,7 +1,7 @@
 // What the engine receives on a real phone: short windows of samples, rounded the way each listening mode rounds them.
 import { readFileSync } from 'node:fs'; import vm from 'node:vm'; import { RATE } from './songs.mjs';
 const page = process.env.PAGE || new URL('../index.html', import.meta.url);
-export const { Engine, Stage, Bands, matchTaps, ClickSetup } = vm.runInThisContext(readFileSync(page, 'utf8').match(/<script id="engine">([\s\S]*?)<\/script>/)[1] + ';({ Engine, Stage, Bands, matchTaps, ClickSetup })');
+export const { Engine, Stage, Bands, matchTaps, ClickSetup, Memory, Pack, plan } = vm.runInThisContext(readFileSync(page, 'utf8').match(/<script id="engine">([\s\S]*?)<\/script>/)[1] + ';({ Engine, Stage, Bands, matchTaps, ClickSetup, Memory, Pack, plan })');
 const win = (x, end) => { const n = 1024, w = new Float32Array(n), s = end - n; for (let i = Math.max(0, -s); i < n; i++) w[i] = x[s + i] ?? 0; return w; };
 const rounded = (x, end, volume) => win(x, end).map(v => Math.trunc(v * volume * 128) / 128);
 // Very low volume: Android scales each 20 ms piece to its own peak, and the app rebuilds the ups and downs from a level

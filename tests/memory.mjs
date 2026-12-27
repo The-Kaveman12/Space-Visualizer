@@ -1,0 +1,45 @@
+// Song memory: learn songs through one way of listening, then play them again another way, interrupted, joined, skipped and deleted.
+import { RATE, Song, songs } from './songs.mjs'; import { PATHS, Engine, Stage, Memory, Pack, plan } from './paths.mjs';
+let failed = 0; const check = (name, ok, detail) => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(56)} ${detail}`); };
+const tune = (() => { const s = new Song('a melody that never repeats', 108, 34); let r = 11; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 34 * 8; i++) { s.pluck(i * s.b / 2, 50 + rnd() * 30 | 0, .3); if (!(i & 1)) s.kick(i * s.b / 2, .6); if (i % 4 === 2) s.snare(i * s.b / 2, .4); if (i % 8 === 0) s.bass(i * s.b / 2, s.b * 3, 30 + rnd() * 12 | 0, .3); } return s.done(); })();
+const S = songs(), cache = new Map(), CAP = PATHS['capture'], DIR = PATHS['direct, full volume'];
+function slices(song, path, phase){ const id = song.name + phase, had = cache.get(id); if (had) return had; const out = []; for (let k = Math.round(phase * RATE); k < song.x.length; k += RATE / 100) out.push(path.frame(song.x, k)); cache.set(id, out); return out; }
+const keep = (limit = 1e9) => { const m = new Map(); return { m, all: () => [...m.values()], put(id, t){ let n = t.length; for (const [k, v] of m) if (k !== id) n += v.length; if (n > limit) throw new Error('full'); m.set(id, t); }, drop: id => m.delete(id) }; };
+class Listener {                                          // a phone with the app open
+  constructor(M, gate = -84){ this.M = M; this.E = new Engine(gate); this.t = 5; }
+  one(db){ const f = this.E.push(this.t, db), T = this.E.tempo; f.bpm = T.sure > .5 ? 60 / T.period : 0; this.M.hear(this.t, db, f); this.t += .01; }
+  quiet(s){ const z = new Float32Array(64).fill(-140); for (let i = 0; i < s * 100; i++) this.one(z); return this; }
+  play(song, from = 0, to = 1e9, { path = CAP, phase = .02, gain = 0, each } = {}){ const F = slices(song, path, phase); for (let i = Math.round(from * 100); i < Math.min(F.length, to * 100); i++) { this.one(gain ? F[i].map(v => v + gain) : F[i]); each?.(i / 100 + phase - .02); } return this; }
+}
+const other = { path: DIR, phase: .057 }, names = M => M.songs.map(s => (s.fp.length / 10).toFixed(0)).join(' ') + ' s';
+{ // learn all, then recognize each one from the start and from the middle, through another route
+  const K = keep(), M = new Memory(K), P = new Listener(M); S.forEach(s => { const n = M.songs.length; P.play(s).quiet(2.5); if (M.songs.length > n) M.rename(M.songs[M.songs.length - 1].id, s.name); });
+  check('each song is saved once', M.songs.length === S.length, `${M.songs.length} of ${S.length}: ${names(M)}`);
+  const again = new Memory(K); check('saved songs survive a restart', again.songs.length === S.length && again.songs.every((s, i) => s.fp.every((f, j) => f === M.songs.find(x => x.id === s.id).fp[j])), `${again.songs.length} read back`);
+  let right = 0, wrong = 0, slow = 0, off = 0; const Q = new Listener(again, -76);
+  for (const s of S) { let at = null, bad = false; Q.play(s, 0, 30, { ...other, each: u => { const L = again.lock; if (L && L.s.name !== s.name) bad = true; const p = again.place(Q.t - .01); if (p && at === null) at = u; if (p && u > 15) off = Math.max(off, Math.abs(p.u - u)); } }).quiet(2.5); if (at !== null && !bad) right++; if (bad) wrong++; slow = Math.max(slow, at ?? 99); }
+  check('recognized from the start, never as another song', right === S.length && !wrong, `${right}/${S.length}, slowest ${slow.toFixed(1)} s, wrong ${wrong}`); check('knows its place to within 60 ms', off < .06, `${(off * 1000).toFixed(0)} ms`);
+  check('listening again saves nothing twice', again.songs.length === S.length, names(again));
+}
+{ const M = new Memory(keep()), P = new Listener(M); P.play(S[0]).quiet(2.5); const Q = new Listener(M, -76); let claimed = 0; for (const s of S.slice(1)) Q.play(s, 0, 25, { ...other, each: () => { claimed += M.place(Q.t) ? 1 : 0; } }).quiet(2.5); check('never acts on a song it has not heard', claimed === 0, `${claimed} slices`); }
+for (const A of [tune, S[1], S[6]]) { const M = new Memory(keep()), P = new Listener(M), half = A.len * .7 | 0; P.play(A, 0, half); P.quiet(2.5); const first = names(M); P.play(A).quiet(2.5); check('skipped halfway, then heard in full: one whole map, ' + A.name.split(' ')[0], M.songs.length === 1 && Math.abs(M.songs[0].fp.length / 10 - A.len) < 3, `${first} -> ${names(M)}`); }
+{ const A = tune, M = new Memory(keep()), P = new Listener(M); P.play(A, A.len * .3).quiet(2.5); const first = names(M); P.play(A).quiet(2.5); const s = M.songs[0]; let at = null; new Listener(M).play(A, 0, 12, { each: u => { const p = M.place(M.at); if (p) at = p.u - u; } });
+  check('joined late, then heard from the start: map grows backwards', M.songs.length === 1 && s.fp.length > (A.len - 3) * 10 && at !== null && Math.abs(at) < .1, `${first} -> ${names(M)}, place off by ${at === null ? '?' : (at * 1000).toFixed(0)} ms`); }
+{ const M = new Memory(keep()), P = new Listener(M); P.play(S[0]).quiet(2.5).play(S[2]).quiet(2.5); const n = M.songs.length; let seen = null; const Q = new Listener(M); Q.play(S[0], 0, S[0].len - 2); const t = Q.t; Q.play(S[2], 0, 1e9, { each: () => { if (seen === null && M.lock?.s === M.songs[1]) seen = Q.t - t; } }).quiet(2.5);
+  check('one known song straight into another', n === 2 && M.songs.length === 2 && seen !== null && seen < 14, `noticed after ${seen?.toFixed(1)} s, saved: ${names(M)}`); }
+{ const M = new Memory(keep()), P = new Listener(M); P.play(S[0]).quiet(2.5); new Listener(M).play(S[0], 0, S[0].len - 2).play(S[3]).quiet(2.5); check('a new song straight after a known one gets its own map', M.songs.length === 2 && Math.abs(M.songs[1].fp.length / 10 - S[3].len) < 8, `${names(M)} (songs are ${S[0].len.toFixed(0)} and ${S[3].len.toFixed(0)} s)`); }
+{ const K = keep(), M = new Memory(K), P = new Listener(M); P.play(S[0]).quiet(2.5); const Q = new Listener(M); Q.play(S[0], 0, 20); const known = !!M.lock; M.forget(M.songs[0].id); Q.play(S[0], 20).quiet(2.5); check('deleting the song that is playing: gone, and stays gone', known && !M.songs.length && !K.m.size, `${M.songs.length} saved, ${K.m.size} stored`);
+  Q.play(S[0]).quiet(2.5); check('played again later, it is learned afresh', M.songs.length === 1, names(M)); Q.play(S[2], 0, 50); M.forgetAll(); Q.play(S[2], 50).quiet(2.5); check('delete all while a new song plays', !M.songs.length && !K.m.size, `${M.songs.length} saved, ${K.m.size} stored`); }
+{ const M = new Memory(keep()), P = new Listener(M); P.play(S[0], 0, 22); M.moved(); P.play(S[0], 22, 1e9, { gain: -14 }).quiet(2.5); const p = plan(M.songs[0]), Q = new Memory(keep()); new Listener(Q).play(S[0]).quiet(2.5); const q = plan(Q.songs[0]); let d = 0; for (let i = 0; i < q.force.length; i++) d += Math.abs((p.force[i] ?? 0) - q.force[i]) / q.force.length;
+  check('turning the volume down while learning', d < .12, `strength differs by ${(d * 100).toFixed(0)}%`); }
+{ const K = keep(20000), M = new Memory(K), P = new Listener(M); for (const s of S.slice(0, 6)) P.play(s).quiet(2.5); check('storage full: the oldest make room', M.songs.length && M.songs.length === K.m.size && M.songs.length < 6 && M.songs.every(s => s.kept), `${M.songs.length} kept of 6`); }
+{ const M = new Memory({ all: () => ['{"v":1', 'null', '{"v":1,"n":9,"m":1,"ev":[1,1,1],"data":"AAAA"}'], put(){}, drop(){} }); check('damaged saves are ignored', M.songs.length === 0, `${M.songs.length} read`); }
+{ // the whole point: the second time, drops land on time and build-ups lead into them, even when the app hears late
+  const SCREEN = .04; let n = 0, live = 0, hit = 0, extra = 0, rise = 0, late = [];
+  for (const s of S.filter(s => s.drops?.length)) {
+    const M = new Memory(keep()); new Listener(M).play(s).quiet(2.5); M.cut(false);
+    for (const delay of [.18, -.12]) { const G = new Stage(-84, M), F = slices(s, CAP, .02), D = []; let before = 0; const shift = delay < 0 ? -delay : 0;
+      for (let t = .02, i = 0; t < s.len + .5; t += 1 / 60) { while (i < F.length && i * .01 + .02 + shift <= t) { G.hear(i * .01 + .02 + shift, F[i]); i++; } G.tick(t, delay - SCREEN); if (G.hits.drop) D.push(t + SCREEN - (delay > 0 ? delay : 0)); for (const d of s.drops) if (Math.abs(t + SCREEN - Math.max(0, delay) - d + .15) < .01) before = Math.max(before, G.tension); }
+      for (const d of s.drops) { n++; const x = D.find(x => Math.abs(x - d) < .12); if (x !== undefined) { hit++; late.push(Math.abs(x - d)); } } extra += D.filter(x => !s.drops.some(d => Math.abs(x - d) < .2)).length; rise += before / 2; M.cut(false); live++; } }
+  check('known songs: every drop on time, early or late sound', hit === n && !extra, `${hit}/${n}, worst ${(Math.max(0, ...late) * 1000).toFixed(0)} ms, false ${extra}`); check('known songs: tension peaks right before the drop', rise / (live / 2) > .5, `${(rise / (live / 2)).toFixed(2)} on average`); }
+console.log(failed ? `\n${failed} failed` : '\nAll passed'); process.exitCode = failed ? 1 : 0;

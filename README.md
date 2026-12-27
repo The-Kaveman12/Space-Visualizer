@@ -40,6 +40,12 @@ The lettering is [Oxanium](https://github.com/sevmeyer/oxanium), under the SIL O
 
 ## Staying in sync
 
+## It learns your songs
+
+The first time a song plays, the app quietly makes a small map of it: its beats, how loud and full each moment is, where its parts begin and where the drops land. When the song plays again it is recognized within a few seconds, even from the middle, and the visuals know what is coming. Build-ups climb exactly to the drop, scenes change where the song changes, a returning part brings back its scene, and quiet passages stay quiet so the biggest moment really is the biggest.
+
+Maps hold no sound and never leave the device. **Saved songs**, in the controls, lists them all: name them, delete one, delete everything, or turn the whole thing off. Song files opened in the app are mapped in full soon after you press play. Songs heard through the microphone are recognized but never saved.
+
 Every part of the music has its own reaction and its own place on screen. In the Wormhole, for example, the song streams along the walls of bent space as threads of starlight, kicks send a ripple through space itself, snares open lenses ringed with light and the melody is a ribbon winding round the throat. In most scenes each kick or snare lands somewhere new. Build-ups drain the colour and close in. A drop blows it open into a new scene or new colours.
 
 If a large part of the picture would flicker more than about three times a second, the peaks there are held down. This lowers the risk for people sensitive to flashing light but can't rule it out; **Calm** softens everything further.

@@ -40,7 +40,7 @@ The lettering is [Oxanium](https://github.com/sevmeyer/oxanium), under the SIL O
 
 ## Staying in sync
 
-Every part of the music has its own reaction and its own place on screen. In the Wormhole, for example, bass runs up the middle of a road of light and treble along its edges, kicks race ahead as a wave, snares strike as lightning and the melody is a guiding light. In most scenes each kick or snare lands somewhere new. Build-ups drain the colour and close in. A drop blows it open into a new scene or new colours.
+Every part of the music has its own reaction and its own place on screen. In the Wormhole, for example, the song streams along the walls of bent space as threads of starlight, kicks send a ripple through space itself, snares open lenses ringed with light and the melody is a ribbon winding round the throat. In most scenes each kick or snare lands somewhere new. Build-ups drain the colour and close in. A drop blows it open into a new scene or new colours.
 
 If a large part of the picture would flicker more than about three times a second, the peaks there are held down. This lowers the risk for people sensitive to flashing light but can't rule it out; **Calm** softens everything further.
 
